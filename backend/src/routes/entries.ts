@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { refreshContestStatuses } from '../services/contest-status.js';
+import { ensureStreakSchema } from '../services/streak.js';
 import { requireUser } from '../middleware/require-user.js';
 import type { AuthenticatedRequest } from '../types.js';
 
@@ -113,6 +114,7 @@ entriesRouter.post('/contests/:contestId/entries', requireUser, async (req: Auth
 
 entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, res) => {
   await ensureEntryTiebreakersTable();
+  await ensureStreakSchema();
 
   const entriesResult = await query<{
     id: string;
@@ -120,7 +122,7 @@ entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, 
     userId: string;
     submittedAt: string;
     totalPoints: number;
-    contestType: 'PICKEM_NFL' | 'PICKEM_NBA' | 'PICKEM_NHL' | 'BRACKET_NCAAM';
+    contestType: 'PICKEM_NFL' | 'PICKEM_NBA' | 'PICKEM_NHL' | 'BRACKET_NCAAM' | 'STREAK';
     scoringConfig: Record<string, unknown> | null;
   }>(
     `select e.id,
@@ -146,7 +148,7 @@ entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, 
   const entryIds = entries.map((e) => e.id);
   const contestIds = [...new Set(entries.map((e) => e.contestId))];
 
-  const [gamesResult, picksResult, bracketPicksResult, tiebreakerResult] = await Promise.all([
+  const [gamesResult, picksResult, bracketPicksResult, tiebreakerResult, activeStreakPicksResult] = await Promise.all([
     query<GameRow>(
       'select id, contest_id as "contestId", week, winner, status from games where contest_id = any($1)',
       [contestIds]
@@ -162,8 +164,13 @@ entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, 
     query<{ entryId: string; week: number }>(
       'select entry_id as "entryId", week from entry_tiebreakers where entry_id = any($1)',
       [entryIds]
+    ),
+    query<{ entryId: string }>(
+      "select entry_id as \"entryId\" from streak_picks where entry_id = any($1) and status = 'ACTIVE'",
+      [entryIds]
     )
   ]);
+  const entriesWithActiveStreakPick = new Set(activeStreakPicksResult.rows.map((row) => row.entryId));
 
   const gamesByContest = new Map<string, GameRow[]>();
   for (const game of gamesResult.rows) {
@@ -214,6 +221,10 @@ entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, 
     } else if (entry.contestType === 'BRACKET_NCAAM') {
       const bracketCount = bracketCountByEntry.get(entry.id) ?? 0;
       isComplete = bracketCount >= Math.max(gameCount, 1) && hasTiebreaker;
+    } else if (entry.contestType === 'STREAK') {
+      // There's no fixed game set to finish picking - just whether there's
+      // currently a live/active pick in flight.
+      isComplete = entriesWithActiveStreakPick.has(entry.id);
     }
 
     return {
