@@ -1860,6 +1860,7 @@ export default function App() {
 
   async function onForfeitStreakPick(pickId: string) {
     if (!selectedContestId) return;
+    if (!window.confirm('Forfeit this pick? This resets your current streak to 0 right away.')) return;
     setError('');
     try {
       await api.forfeitStreakPick(authToken, selectedContestId, pickId);
