@@ -3979,13 +3979,17 @@ export default function App() {
                                   ) : hasStarted ? (
                                     <div className="olympicTeamButtons">
                                       <div className={'teamPickBtn readOnly ' + (isGraded && game.winner === game.awayTeam ? 'gameWinner' : '')}>
-                                        {awayLogo ? <img className="nflPickTeamLogo" src={awayLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
-                                        <span>{game.awayTeam}</span>
+                                        <span className="streakTeamNameGroup">
+                                          {awayLogo ? <img className="nflPickTeamLogo" src={awayLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
+                                          <span>{game.awayTeam}</span>
+                                        </span>
                                         {game.awayScore != null ? <span className="streakScoreValue">{game.awayScore}</span> : null}
                                       </div>
                                       <div className={'teamPickBtn readOnly ' + (isGraded && game.winner === game.homeTeam ? 'gameWinner' : '')}>
-                                        {homeLogo ? <img className="nflPickTeamLogo" src={homeLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
-                                        <span>{game.homeTeam}</span>
+                                        <span className="streakTeamNameGroup">
+                                          {homeLogo ? <img className="nflPickTeamLogo" src={homeLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
+                                          <span>{game.homeTeam}</span>
+                                        </span>
                                         {game.homeScore != null ? <span className="streakScoreValue">{game.homeScore}</span> : null}
                                       </div>
                                       {isGraded && game.winner == null && underdogTeam && game.favoriteTeam ? (

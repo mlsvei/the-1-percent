@@ -2626,7 +2626,6 @@ td {
 
 .pickemGameCard .teamPickBtn.readOnly {
   cursor: default;
-  justify-content: space-between;
 }
 
 .pickemGameCard .teamPickBtn.readOnly.gameWinner {
@@ -2634,7 +2633,14 @@ td {
   font-weight: 700;
 }
 
+.streakTeamNameGroup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .streakScoreValue {
+  margin-left: auto;
   font-variant-numeric: tabular-nums;
   opacity: 0.8;
 }

@@ -333,6 +333,25 @@ function isUnknownTeamName(name: string): boolean {
   return n === 'tbd' || n === 'unknown home' || n === 'unknown away';
 }
 
+const STREAK_EARLIEST_MINUTE = 9 * 60; // 9:00 AM ET
+const STREAK_LATEST_MINUTE = 22 * 60 + 30; // 10:30 PM ET
+
+// Keeps the Streak slate within a sensible pick window (9am-10:30pm ET) -
+// an overnight or pre-dawn game wouldn't realistically be pickable by most
+// users anyway.
+function isWithinStreakTimeWindow(iso: string): boolean {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    hour: 'numeric',
+    minute: 'numeric',
+    hour12: false
+  }).formatToParts(new Date(iso));
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0') % 24;
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  const totalMinutes = hour * 60 + minute;
+  return totalMinutes >= STREAK_EARLIEST_MINUTE && totalMinutes <= STREAK_LATEST_MINUTE;
+}
+
 async function upsertContestGames(contestId: string, games: NormalizedGame[]): Promise<{ syncedGames: number; changedGameIds: string[] }> {
   const existingCountResult = await query<{ count: string }>('select count(*)::text as count from games where contest_id = $1', [
     contestId
@@ -704,8 +723,11 @@ async function syncStreakContest(contest: ContestRow): Promise<{ syncedGames: nu
   // Early-season multi-team events (holiday tournaments, etc.) show their later
   // rounds as "TBD @ TBD" on ESPN's scoreboard until an earlier round decides
   // the participants. Excluded here rather than shown and picked, since a user
-  // picking a TBD game before it's filled in would be confusing.
-  const knownTeams = all.filter((game) => !isUnknownTeamName(game.homeTeam) && !isUnknownTeamName(game.awayTeam));
+  // picking a TBD game before it's filled in would be confusing. Also keeps
+  // the slate within a 9am-10:30pm ET pick window.
+  const knownTeams = all.filter(
+    (game) => !isUnknownTeamName(game.homeTeam) && !isUnknownTeamName(game.awayTeam) && isWithinStreakTimeWindow(game.startTime)
+  );
   const pool = knownTeams.filter((game) => dates.includes(easternDateFromIso(game.startTime)));
   const staleRefresh = knownTeams.filter((game) => staleDates.includes(easternDateFromIso(game.startTime)));
 
