@@ -1787,6 +1787,39 @@ export default function App() {
     }
   }
 
+  // The header refresh button only refetched the global contests/entries
+  // list, so scores/status/active-pick state on whatever contest detail page
+  // was open never actually updated - this fills that gap.
+  async function refreshContestDetail(contestId: string) {
+    try {
+      setIsGamesLoading(true);
+      const [gamesData, percentagesData] = await Promise.all([api.contestGames(contestId), api.contestPickPercentages(contestId)]);
+      setGames(gamesData.games);
+      const next: Record<string, Record<string, number>> = {};
+      percentagesData.rows.forEach((row) => {
+        if (!next[row.gameKey]) next[row.gameKey] = {};
+        next[row.gameKey][row.team] = row.percent;
+      });
+      setPickPercentagesByKey(next);
+    } catch (err) {
+      handleAppError(err as Error);
+    } finally {
+      setIsGamesLoading(false);
+    }
+
+    if (isStreakContest) {
+      await loadStreakProps(contestId);
+      await loadStreakState(contestId);
+    }
+  }
+
+  async function onHeaderRefresh() {
+    await refreshAll();
+    if (activeTopPage === 'contest' && selectedContestId) {
+      await refreshContestDetail(selectedContestId);
+    }
+  }
+
   async function onCreateStreakPropPick(game: Game, prop: import('./api').StreakProp, optionKey: string) {
     if (!selectedContestId || !isStreakContest) return;
     setError('');
@@ -2388,7 +2421,7 @@ export default function App() {
                 <span>Profile</span>
               </button>
             </nav>
-            <button type="button" className="iconBtn headerRefresh" onClick={() => refreshAll()} aria-label="Refresh">
+            <button type="button" className="iconBtn headerRefresh" onClick={() => void onHeaderRefresh()} aria-label="Refresh">
               <NavIcon d={ICON_REFRESH} />
             </button>
           </>
