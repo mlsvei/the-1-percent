@@ -3963,18 +3963,30 @@ export default function App() {
                                     <>
                                       <div className="muted olympicMeta">{gameProp.label}</div>
                                       {hasStarted ? (
-                                        <p className="muted">
-                                          {gameProp.status === 'GRADED'
-                                            ? `Result: ${gameProp.resultKey === gameProp.optionAKey ? gameProp.optionALabel : gameProp.optionBLabel}`
-                                            : gameProp.status === 'VOID'
-                                              ? 'Voided'
-                                              : 'Pending result'}
-                                          {myPick ? (
-                                            <span className={'streakMyPickNote ' + myPickClass}>
-                                              {' '}(Your pick: {myPick.selectedOptionLabel} - {myPick.status})
-                                            </span>
+                                        <>
+                                          <p className="muted">
+                                            {gameProp.status === 'GRADED'
+                                              ? `Result: ${gameProp.resultKey === gameProp.optionAKey ? gameProp.optionALabel : gameProp.optionBLabel}`
+                                              : gameProp.status === 'VOID'
+                                                ? 'Voided'
+                                                : 'Pending result'}
+                                            {myPick ? (
+                                              <span className={'streakMyPickNote ' + myPickClass}>
+                                                {' '}(Your pick: {myPick.selectedOptionLabel} - {myPick.status})
+                                              </span>
+                                            ) : null}
+                                          </p>
+                                          {isActiveGame ? (
+                                            <button
+                                              type="button"
+                                              className="secondary"
+                                              onClick={() => void onForfeitStreakPick(activePick!.id)}
+                                              disabled={isViewingContestParticipantEntry}
+                                            >
+                                              Forfeit Pick
+                                            </button>
                                           ) : null}
-                                        </p>
+                                        </>
                                       ) : (
                                         <div className="olympicTeamButtons">
                                           <button
@@ -3997,30 +4009,65 @@ export default function App() {
                                       )}
                                     </>
                                   ) : hasStarted ? (
-                                    <div className="olympicTeamButtons">
-                                      <div className={'teamPickBtn readOnly ' + (isGraded && game.winner === game.awayTeam ? 'gameWinner' : '')}>
-                                        <span className="streakTeamNameGroup">
-                                          {awayLogo ? <img className="nflPickTeamLogo" src={awayLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
-                                          <span>{game.awayTeam}</span>
-                                        </span>
-                                        {game.awayScore != null ? <span className="streakScoreValue">{game.awayScore}</span> : null}
+                                    <>
+                                      <div className="muted olympicMeta">
+                                        {underdogTeam && game.favoriteTeam
+                                          ? `${underdogTeam} to win or tie or ${game.favoriteTeam} to win`
+                                          : 'Who will win this game?'}
                                       </div>
-                                      <div className={'teamPickBtn readOnly ' + (isGraded && game.winner === game.homeTeam ? 'gameWinner' : '')}>
-                                        <span className="streakTeamNameGroup">
-                                          {homeLogo ? <img className="nflPickTeamLogo" src={homeLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
-                                          <span>{game.homeTeam}</span>
-                                        </span>
-                                        {game.homeScore != null ? <span className="streakScoreValue">{game.homeScore}</span> : null}
+                                      <div className="olympicTeamButtons">
+                                        <div
+                                          className={
+                                            'teamPickBtn readOnly ' +
+                                            (isActiveGame && activePick?.pickedWinner === game.awayTeam
+                                              ? 'selected'
+                                              : isGraded && game.winner === game.awayTeam
+                                                ? 'gameWinner'
+                                                : '')
+                                          }
+                                        >
+                                          <span className="streakTeamNameGroup">
+                                            {awayLogo ? <img className="nflPickTeamLogo" src={awayLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
+                                            <span>{game.awayTeam}</span>
+                                          </span>
+                                          {game.awayScore != null ? <span className="streakScoreValue">{game.awayScore}</span> : null}
+                                        </div>
+                                        <div
+                                          className={
+                                            'teamPickBtn readOnly ' +
+                                            (isActiveGame && activePick?.pickedWinner === game.homeTeam
+                                              ? 'selected'
+                                              : isGraded && game.winner === game.homeTeam
+                                                ? 'gameWinner'
+                                                : '')
+                                          }
+                                        >
+                                          <span className="streakTeamNameGroup">
+                                            {homeLogo ? <img className="nflPickTeamLogo" src={homeLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
+                                            <span>{game.homeTeam}</span>
+                                          </span>
+                                          {game.homeScore != null ? <span className="streakScoreValue">{game.homeScore}</span> : null}
+                                        </div>
+                                        {isGraded && game.winner == null && underdogTeam && game.favoriteTeam ? (
+                                          <p className="muted">Draw - {underdogTeam} pick wins, {game.favoriteTeam} pick loses.</p>
+                                        ) : null}
+                                        {myPick ? (
+                                          <p className={'streakMyPickNote ' + myPickClass}>
+                                            Your pick: {myPick.pickedWinner} - {myPick.status}
+                                          </p>
+                                        ) : null}
+                                        {isActiveGame ? (
+                                          <button
+                                            type="button"
+                                            className="secondary"
+                                            onClick={() => void onForfeitStreakPick(activePick!.id)}
+                                            disabled={isViewingContestParticipantEntry}
+                                          >
+                                            Forfeit Pick
+                                          </button>
+                                        ) : null}
                                       </div>
-                                      {isGraded && game.winner == null && underdogTeam && game.favoriteTeam ? (
-                                        <p className="muted">Draw - {underdogTeam} pick wins, {game.favoriteTeam} pick loses.</p>
-                                      ) : null}
-                                      {myPick ? (
-                                        <p className={'streakMyPickNote ' + myPickClass}>
-                                          Your pick: {myPick.pickedWinner} - {myPick.status}
-                                        </p>
-                                      ) : null}
-                                    </div>
+                                    </>
                                   ) : (
                                     <>
                                       <div className="muted olympicMeta">
