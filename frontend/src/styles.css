@@ -520,7 +520,7 @@ td {
 
   .leaderboardScrollWrap .leaderboardHeader,
   .leaderboardScrollWrap .leaderboardList {
-    min-width: 480px;
+    min-width: 520px;
   }
 
   .leaderboardList .leaderboardRow {
@@ -550,6 +550,16 @@ td {
   .leaderboardPoints {
     min-width: 0;
     font-size: 0.76rem;
+  }
+
+  .leaderboardWins {
+    min-width: 0;
+    font-size: 0.76rem;
+  }
+
+  .leaderboardSortBtn {
+    min-width: 0;
+    font-size: inherit;
   }
 
   .leaderboardRow .miniBtn {
@@ -1028,6 +1038,24 @@ td {
   text-align: right;
 }
 
+.leaderboardSortBtn {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  min-width: 56px;
+  text-align: right;
+}
+
+.leaderboardSortBtn:hover {
+  color: var(--ink);
+}
+
 .leaderboardList {
   margin-top: 0;
 }
@@ -1073,6 +1101,13 @@ td {
 
 .leaderboardPoints {
   min-width: 56px;
+  text-align: right;
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.leaderboardWins {
+  min-width: 50px;
   text-align: right;
   color: var(--ink);
   font-weight: 800;

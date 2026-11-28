@@ -290,6 +290,10 @@ export default function App() {
   const [streakState, setStreakState] = useState<import('./api').StreakPickState | null>(null);
   const [isStreakLoading, setIsStreakLoading] = useState(false);
   const [selectedStreakDate, setSelectedStreakDate] = useState<string | null>(null);
+  const [streakLeaderboardSort, setStreakLeaderboardSort] = useState<{ key: 'current' | 'best' | 'wins'; dir: 'asc' | 'desc' }>({
+    key: 'best',
+    dir: 'desc'
+  });
   const [streakProps, setStreakProps] = useState<import('./api').StreakProp[]>([]);
   const [newPropGameId, setNewPropGameId] = useState('');
   const [newPropType, setNewPropType] = useState<'FIRST_TD' | 'PLAYER_STAT_OU'>('FIRST_TD');
@@ -1833,6 +1837,10 @@ export default function App() {
     }
   }
 
+  function toggleStreakLeaderboardSort(key: 'current' | 'best' | 'wins') {
+    setStreakLeaderboardSort((prev) => (prev.key === key ? { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: 'desc' }));
+  }
+
   async function onSelectOlympicBracketTeam(gameSlot: string, round: number, pickedTeam: string) {
     if (!selectedContestId || isViewingContestParticipantEntry) return;
     setError('');
@@ -2959,18 +2967,28 @@ export default function App() {
                 return (
                   <article className="card lift" key={contest.id}>
                     <div className="row between gap"><h3>{contest.name}</h3><span className="muted">{contest.status}</span></div>
-                    {rows.length === 0 ? <p className="muted">No entries yet.</p> : contest.type === 'STREAK' ? (
+                    {rows.length === 0 ? <p className="muted">No entries yet.</p> : contest.type === 'STREAK' ? (() => {
+                      const sortKey = streakLeaderboardSort.key;
+                      const sortDir = streakLeaderboardSort.dir;
+                      const sortedRows = [...rows].sort((a, b) => {
+                        const av = sortKey === 'current' ? a.currentStreak ?? 0 : sortKey === 'best' ? a.bestStreak ?? 0 : a.wins ?? 0;
+                        const bv = sortKey === 'current' ? b.currentStreak ?? 0 : sortKey === 'best' ? b.bestStreak ?? 0 : b.wins ?? 0;
+                        return sortDir === 'desc' ? bv - av : av - bv;
+                      });
+                      const sortArrow = (key: 'current' | 'best' | 'wins') => (sortKey === key ? (sortDir === 'desc' ? ' ▼' : ' ▲') : '');
+                      return (
                       <div className="leaderboardScrollWrap">
                         <div className="leaderboardHeader">
                           <span>Rank</span>
                           <span>User</span>
                           <span className="leaderboardHeaderMeta">
-                            <span>Current</span>
-                            <span>Best</span>
+                            <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('current')}>Current{sortArrow('current')}</button>
+                            <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('best')}>Longest{sortArrow('best')}</button>
+                            <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('wins')}>Wins{sortArrow('wins')}</button>
                           </span>
                         </div>
                         <ol className="list leaderboardList">
-                        {rows.map((row, index) => (
+                        {sortedRows.map((row, index) => (
                           <li key={`${contest.id}-${row.userId}`} className="leaderboardRow">
                             <span className="leaderboardRank">{index + 1}</span>
                             <div className="leaderboardEntryBody">
@@ -2981,13 +2999,15 @@ export default function App() {
                               <div className="leaderboardMeta">
                                 <span className="leaderboardPercentile">{row.currentStreak ?? 0}</span>
                                 <span className="leaderboardPoints">{row.bestStreak ?? 0}</span>
+                                <span className="leaderboardWins">{row.wins ?? 0}</span>
                               </div>
                             </div>
                           </li>
                         ))}
                         </ol>
                       </div>
-                    ) : (() => {
+                      );
+                    })() : (() => {
                       const showRecord = contest.type !== 'BRACKET_NCAAM';
                       return (
                       <>

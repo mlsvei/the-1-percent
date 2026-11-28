@@ -459,12 +459,17 @@ contestsRouter.get('/contests/:contestId/leaderboard', requireUser, async (req, 
       displayName: string;
       currentStreak: number;
       bestStreak: number;
+      wins: number;
       submittedAt: string | null;
     }>(
       `select e.user_id as "userId", u.display_name as "displayName",
-              e.current_streak as "currentStreak", e.best_streak as "bestStreak", e.submitted_at as "submittedAt"
+              e.current_streak as "currentStreak", e.best_streak as "bestStreak",
+              coalesce(w.wins, 0) as "wins", e.submitted_at as "submittedAt"
        from entries e
        join users u on u.id = e.user_id
+       left join (
+         select entry_id, count(*) as wins from streak_picks where status = 'WON' group by entry_id
+       ) w on w.entry_id = e.id
        where e.contest_id = $1
        order by e.best_streak desc, e.current_streak desc, e.submitted_at asc nulls last`,
       [req.params.contestId]
