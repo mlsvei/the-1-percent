@@ -3929,6 +3929,12 @@ export default function App() {
                               const statusLabel = isGraded ? 'FINAL' : hasStarted ? 'LIVE' : `${fmtDateEastern(game.startTime)} ET`;
                               const myPick = streakState?.history.find((pick) => pick.gameId === game.id);
                               const myPickClass = myPick?.status === 'WON' ? 'myPickCorrect' : myPick?.status === 'LOST' ? 'myPickWrong' : '';
+                              const underdogTeam =
+                                game.sport === 'SOCCER' && game.favoriteTeam
+                                  ? game.favoriteTeam === game.homeTeam
+                                    ? game.awayTeam
+                                    : game.homeTeam
+                                  : null;
                               return (
                                 <article key={game.id} className={'pickRow pickemGameCard ' + myPickClass}>
                                   <div className="muted olympicMeta">{game.sport} · {statusLabel}</div>
@@ -3975,21 +3981,15 @@ export default function App() {
                                       <div className={'teamPickBtn readOnly ' + (isGraded && game.winner === game.awayTeam ? 'gameWinner' : '')}>
                                         {awayLogo ? <img className="nflPickTeamLogo" src={awayLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
                                         <span>{game.awayTeam}</span>
-                                        {game.sport === 'SOCCER' && game.favoriteTeam ? (
-                                          <span className="streakFavTag">{game.favoriteTeam === game.awayTeam ? 'Favorite' : 'Underdog'}</span>
-                                        ) : null}
                                         {game.awayScore != null ? <span className="streakScoreValue">{game.awayScore}</span> : null}
                                       </div>
                                       <div className={'teamPickBtn readOnly ' + (isGraded && game.winner === game.homeTeam ? 'gameWinner' : '')}>
                                         {homeLogo ? <img className="nflPickTeamLogo" src={homeLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
                                         <span>{game.homeTeam}</span>
-                                        {game.sport === 'SOCCER' && game.favoriteTeam ? (
-                                          <span className="streakFavTag">{game.favoriteTeam === game.homeTeam ? 'Favorite' : 'Underdog'}</span>
-                                        ) : null}
                                         {game.homeScore != null ? <span className="streakScoreValue">{game.homeScore}</span> : null}
                                       </div>
-                                      {isGraded && game.winner == null && game.sport === 'SOCCER' && game.favoriteTeam ? (
-                                        <p className="muted">Draw - underdog pick wins, favorite pick loses.</p>
+                                      {isGraded && game.winner == null && underdogTeam && game.favoriteTeam ? (
+                                        <p className="muted">Draw - {underdogTeam} pick wins, {game.favoriteTeam} pick loses.</p>
                                       ) : null}
                                       {myPick ? (
                                         <p className={'streakMyPickNote ' + myPickClass}>
@@ -4000,8 +4000,9 @@ export default function App() {
                                   ) : (
                                     <>
                                       <div className="muted olympicMeta">
-                                        Who will win this game?
-                                        {game.sport === 'SOCCER' && game.favoriteTeam ? ' Favorite must win outright - underdog wins on a win or tie.' : ''}
+                                        {underdogTeam && game.favoriteTeam
+                                          ? `${underdogTeam} to win or tie or ${game.favoriteTeam} to win`
+                                          : 'Who will win this game?'}
                                       </div>
                                       <div className="olympicTeamButtons">
                                         <button
@@ -4012,9 +4013,6 @@ export default function App() {
                                         >
                                           {awayLogo ? <img className="nflPickTeamLogo" src={awayLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
                                           <span>{game.awayTeam}</span>
-                                          {game.sport === 'SOCCER' && game.favoriteTeam ? (
-                                            <span className="streakFavTag">{game.favoriteTeam === game.awayTeam ? 'Favorite' : 'Underdog'}</span>
-                                          ) : null}
                                         </button>
                                         <button
                                           type="button"
@@ -4024,9 +4022,6 @@ export default function App() {
                                         >
                                           {homeLogo ? <img className="nflPickTeamLogo" src={homeLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
                                           <span>{game.homeTeam}</span>
-                                          {game.sport === 'SOCCER' && game.favoriteTeam ? (
-                                            <span className="streakFavTag">{game.favoriteTeam === game.homeTeam ? 'Favorite' : 'Underdog'}</span>
-                                          ) : null}
                                         </button>
                                       </div>
                                     </>
