@@ -3920,7 +3920,13 @@ export default function App() {
                             </p>
                           ) : (
                             <p>
-                              <strong>{streakState.activePick.pickedWinner}</strong> to win {streakState.activePick.awayTeam} @ {streakState.activePick.homeTeam}
+                              <strong>{streakState.activePick.pickedWinner}</strong> to{' '}
+                              {streakState.activePick.sport === 'SOCCER' &&
+                              streakState.activePick.favoriteTeam &&
+                              streakState.activePick.pickedWinner !== streakState.activePick.favoriteTeam
+                                ? 'win or tie'
+                                : 'win'}{' '}
+                              {streakState.activePick.awayTeam} @ {streakState.activePick.homeTeam}
                             </p>
                           )}
                           <p className="muted">Starts {fmtDateEastern(streakState.activePick.startTime)} ET</p>

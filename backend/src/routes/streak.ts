@@ -342,12 +342,15 @@ streakRouter.get('/contests/:contestId/streak-picks/me', requireUser, async (req
     homeTeam: string;
     awayTeam: string;
     startTime: string;
+    sport: string;
+    favoriteTeam: string | null;
     propId: string | null;
     propLabel: string | null;
     selectedOptionLabel: string | null;
   }>(
     `select sp.id, sp.game_id as "gameId", sp.picked_winner as "pickedWinner", sp.status, sp.created_at as "createdAt",
             g.home_team as "homeTeam", g.away_team as "awayTeam", g.start_time as "startTime",
+            g.sport, g.favorite_team as "favoriteTeam",
             p.id as "propId", p.label as "propLabel",
             case when p.id is null then null
                  when sp.picked_winner = p.option_a_key then p.option_a_label

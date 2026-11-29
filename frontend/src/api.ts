@@ -92,6 +92,8 @@ export type StreakPick = {
   homeTeam: string;
   awayTeam: string;
   startTime: string;
+  sport: string;
+  favoriteTeam: string | null;
   propId?: string | null;
   propLabel?: string | null;
   selectedOptionLabel?: string | null;
