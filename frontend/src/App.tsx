@@ -3924,14 +3924,18 @@ export default function App() {
                             </p>
                           )}
                           <p className="muted">Starts {fmtDateEastern(streakState.activePick.startTime)} ET</p>
-                          <button
-                            type="button"
-                            className="secondary"
-                            onClick={() => void onForfeitStreakPick(streakState.activePick!.id)}
-                            disabled={isViewingContestParticipantEntry}
-                          >
-                            Forfeit Pick
-                          </button>
+                          {new Date(streakState.activePick.startTime).getTime() <= nowMs ? (
+                            <button
+                              type="button"
+                              className="secondary"
+                              onClick={() => void onForfeitStreakPick(streakState.activePick!.id)}
+                              disabled={isViewingContestParticipantEntry}
+                            >
+                              Forfeit Pick
+                            </button>
+                          ) : (
+                            <p className="muted">Pick another game anytime before this one starts - no forfeit needed.</p>
+                          )}
                         </article>
                       ) : null}
 
