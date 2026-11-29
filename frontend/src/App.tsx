@@ -1773,6 +1773,7 @@ export default function App() {
       await api.createStreakPick(authToken, selectedContestId, game.id, pickedWinner);
       setStatus('Pick locked in.');
       await loadStreakState(selectedContestId);
+      await refreshPickPercentages(selectedContestId);
     } catch (err) {
       handleAppError(err);
     }
@@ -1827,6 +1828,7 @@ export default function App() {
       await api.createStreakPropPick(authToken, selectedContestId, game.id, prop.id, optionKey);
       setStatus('Pick locked in.');
       await loadStreakState(selectedContestId);
+      await refreshPickPercentages(selectedContestId);
     } catch (err) {
       handleAppError(err);
     }
