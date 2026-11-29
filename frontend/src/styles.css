@@ -960,6 +960,10 @@ td {
   opacity: 0.78;
 }
 
+.streakBoard .teamPickBtn .pickPct {
+  margin-left: auto;
+}
+
 .saveMiss {
   margin-left: auto;
   color: #ff6b6b;

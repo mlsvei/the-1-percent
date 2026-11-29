@@ -420,7 +420,7 @@ export const api = {
   },
 
   async contestPickPercentages(contestId: string) {
-    return request<{ contestId: string; type: 'PICKEM_NFL' | 'PICKEM_NBA' | 'PICKEM_NHL' | 'BRACKET_NCAAM'; rows: PickPercentageRow[] }>(
+    return request<{ contestId: string; type: 'PICKEM_NFL' | 'PICKEM_NBA' | 'PICKEM_NHL' | 'BRACKET_NCAAM' | 'STREAK'; rows: PickPercentageRow[] }>(
       `/contests/${contestId}/pick-percentages`
     );
   },

@@ -4034,6 +4034,7 @@ export default function App() {
                                             disabled={pickDisabled}
                                           >
                                             <span>{gameProp.optionALabel}</span>
+                                            <span className="pickPct">{pickPercentFor(game.id, gameProp.optionAKey)}</span>
                                           </button>
                                           <button
                                             type="button"
@@ -4042,6 +4043,7 @@ export default function App() {
                                             disabled={pickDisabled}
                                           >
                                             <span>{gameProp.optionBLabel}</span>
+                                            <span className="pickPct">{pickPercentFor(game.id, gameProp.optionBKey)}</span>
                                           </button>
                                         </div>
                                       )}
@@ -4068,6 +4070,7 @@ export default function App() {
                                             {awayLogo ? <img className="nflPickTeamLogo" src={awayLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
                                             <span>{game.awayTeam}</span>
                                           </span>
+                                          <span className="pickPct">{pickPercentFor(game.id, game.awayTeam)}</span>
                                           {game.awayScore != null ? <span className="streakScoreValue">{game.awayScore}</span> : null}
                                         </div>
                                         <div
@@ -4084,6 +4087,7 @@ export default function App() {
                                             {homeLogo ? <img className="nflPickTeamLogo" src={homeLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
                                             <span>{game.homeTeam}</span>
                                           </span>
+                                          <span className="pickPct">{pickPercentFor(game.id, game.homeTeam)}</span>
                                           {game.homeScore != null ? <span className="streakScoreValue">{game.homeScore}</span> : null}
                                         </div>
                                         {isGraded && game.winner == null && underdogTeam && game.favoriteTeam ? (
@@ -4122,6 +4126,7 @@ export default function App() {
                                         >
                                           {awayLogo ? <img className="nflPickTeamLogo" src={awayLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
                                           <span>{game.awayTeam}</span>
+                                          <span className="pickPct">{pickPercentFor(game.id, game.awayTeam)}</span>
                                         </button>
                                         <button
                                           type="button"
@@ -4131,6 +4136,7 @@ export default function App() {
                                         >
                                           {homeLogo ? <img className="nflPickTeamLogo" src={homeLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
                                           <span>{game.homeTeam}</span>
+                                          <span className="pickPct">{pickPercentFor(game.id, game.homeTeam)}</span>
                                         </button>
                                       </div>
                                     </>

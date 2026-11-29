@@ -517,7 +517,7 @@ contestsRouter.get('/contests/:contestId/leaderboard', requireUser, async (req, 
 });
 
 contestsRouter.get('/contests/:contestId/pick-percentages', async (req, res) => {
-  const contestResult = await query<{ id: string; type: 'PICKEM_NFL' | 'PICKEM_NBA' | 'PICKEM_NHL' | 'BRACKET_NCAAM' }>(
+  const contestResult = await query<{ id: string; type: 'PICKEM_NFL' | 'PICKEM_NBA' | 'PICKEM_NHL' | 'BRACKET_NCAAM' | 'STREAK' }>(
     'select id, type from contests where id = $1',
     [req.params.contestId]
   );
@@ -540,6 +540,16 @@ contestsRouter.get('/contests/:contestId/pick-percentages', async (req, res) => 
       [req.params.contestId]
     );
     rows = pickRows.rows;
+  } else if (contest.type === 'STREAK') {
+    const streakRows = await query<{ gameKey: string; team: string; picks: number }>(
+      `select sp.game_id as "gameKey", sp.picked_winner as team, count(*)::int as picks
+       from streak_picks sp
+       join entries e on e.id = sp.entry_id
+       where e.contest_id = $1
+       group by sp.game_id, sp.picked_winner`,
+      [req.params.contestId]
+    );
+    rows = streakRows.rows;
   } else {
     const bracketRows = await query<{ gameKey: string; team: string; picks: number }>(
       `select bp.game_slot as "gameKey", bp.picked_team as team, count(*)::int as picks
