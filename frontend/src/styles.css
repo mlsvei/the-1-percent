@@ -173,7 +173,8 @@ h3 {
 }
 
 .collapsibleCard summary h2,
-.collapsibleCard summary h3 {
+.collapsibleCard summary h3,
+.collapsibleCard summary h4 {
   display: inline;
 }
 

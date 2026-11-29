@@ -274,7 +274,13 @@ export async function gradeOpenStreakProps(contestId: string): Promise<void> {
       if (prop.propType === 'PLAYER_STAT_OU' && prop.playerName && prop.statKey && prop.statLine != null) {
         const value = findStatValue(summary, prop.playerName, prop.statKey, prop.statCategory);
         if (value == null) {
-          console.warn(`[streak-props] Could not find stat "${prop.statKey}" for player "${prop.playerName}" in game ${providerGameId}`);
+          if (isFinal) {
+            // Game's over and we still can't find this player's line (scratched,
+            // didn't dress, bad name match, etc.) - not resolvable, void it.
+            await query("update streak_props set status = 'VOID', graded_at = now() where id = $1", [prop.id]);
+          } else {
+            console.warn(`[streak-props] Could not find stat "${prop.statKey}" for player "${prop.playerName}" in game ${providerGameId}`);
+          }
           continue;
         }
         if (value > prop.statLine) {

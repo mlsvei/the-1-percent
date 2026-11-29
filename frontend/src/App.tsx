@@ -4136,8 +4136,8 @@ export default function App() {
                       ) : null}
 
                       {streakState && streakState.history.length > 0 ? (
-                        <>
-                          <h4>Recent Picks</h4>
+                        <details className="collapsibleCard">
+                          <summary><h4>Recent Picks</h4></summary>
                           <ol className="list">
                             {streakState.history.map((pick) => (
                               <li key={pick.id}>
@@ -4152,7 +4152,7 @@ export default function App() {
                               </li>
                             ))}
                           </ol>
-                        </>
+                        </details>
                       ) : null}
                     </section>
                   ) : null}
