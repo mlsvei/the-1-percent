@@ -324,9 +324,14 @@ streakRouter.get('/contests/:contestId/streak-picks/me', requireUser, async (req
   );
   const entryRow = entry.rows[0];
   if (!entryRow) {
-    res.json({ currentStreak: 0, bestStreak: 0, activePick: null, history: [] });
+    res.json({ currentStreak: 0, bestStreak: 0, wins: 0, activePick: null, history: [] });
     return;
   }
+
+  const winsResult = await query<{ count: string }>(
+    "select count(*) from streak_picks where entry_id = $1 and status = 'WON'",
+    [entryRow.id]
+  );
 
   const picks = await query<{
     id: string;
@@ -360,6 +365,7 @@ streakRouter.get('/contests/:contestId/streak-picks/me', requireUser, async (req
   res.json({
     currentStreak: entryRow.current_streak,
     bestStreak: entryRow.best_streak,
+    wins: Number(winsResult.rows[0]?.count ?? 0),
     activePick: picks.rows.find((pick) => pick.status === 'ACTIVE') ?? null,
     history: picks.rows
   });

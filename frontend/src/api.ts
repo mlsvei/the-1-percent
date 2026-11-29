@@ -100,6 +100,7 @@ export type StreakPick = {
 export type StreakPickState = {
   currentStreak: number;
   bestStreak: number;
+  wins: number;
   activePick: StreakPick | null;
   history: StreakPick[];
 };

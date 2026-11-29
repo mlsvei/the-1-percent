@@ -3328,6 +3328,11 @@ export default function App() {
                           <span className="entryStatLabel">Best Streak</span>
                           <span className="entryStatValue">{streakState?.bestStreak ?? 0}</span>
                         </div>
+                        <span className="entryStatDivider" aria-hidden="true" />
+                        <div className="entryStat">
+                          <span className="entryStatLabel">Wins</span>
+                          <span className="entryStatValue">{streakState?.wins ?? 0}</span>
+                        </div>
                       </div>
                     ) : (
                       <div className="entryStatsBar">
@@ -3902,18 +3907,6 @@ export default function App() {
 
                   {!isGamesLoading && isStreakContest ? (
                     <section className="streakBoard">
-                      <div className="entryStatsBar seasonStatsBar">
-                        <div className="entryStat">
-                          <span className="entryStatLabel">Current Streak</span>
-                          <span className="entryStatValue">{streakState?.currentStreak ?? 0}</span>
-                        </div>
-                        <span className="entryStatDivider" aria-hidden="true" />
-                        <div className="entryStat">
-                          <span className="entryStatLabel">Best Streak</span>
-                          <span className="entryStatValue">{streakState?.bestStreak ?? 0}</span>
-                        </div>
-                      </div>
-
                       {isStreakLoading ? <p className="muted">Loading your streak...</p> : null}
 
                       {!isStreakLoading && streakState?.activePick ? (
