@@ -3975,7 +3975,8 @@ export default function App() {
                               const awayLogo = teamLogoUrlForSport(game.sport, game.awayTeam);
                               const homeLogo = teamLogoUrlForSport(game.sport, game.homeTeam);
                               const activePick = streakState?.activePick;
-                              const pickDisabled = isViewingContestParticipantEntry || Boolean(activePick);
+                              const activePickStarted = activePick ? new Date(activePick.startTime).getTime() <= nowMs : false;
+                              const pickDisabled = isViewingContestParticipantEntry || (Boolean(activePick) && activePickStarted);
                               const isActiveGame = activePick?.gameId === game.id;
                               const hasStarted = new Date(game.startTime).getTime() <= nowMs;
                               const statusLower = game.status.toLowerCase();

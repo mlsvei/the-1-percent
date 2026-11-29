@@ -126,13 +126,21 @@ streakRouter.post('/contests/:contestId/streak-picks', requireUser, async (req: 
 
   const entry = await getOrCreateEntry(req.params.contestId, req.userId);
 
-  const active = await query<{ id: string }>(
-    "select id from streak_picks where entry_id = $1 and status = 'ACTIVE'",
+  const active = await query<{ id: string; startTime: string }>(
+    `select sp.id, g.start_time as "startTime"
+       from streak_picks sp
+       join games g on g.id = sp.game_id
+      where sp.entry_id = $1 and sp.status = 'ACTIVE'`,
     [entry.id]
   );
-  if (active.rows[0]) {
-    res.status(409).json({ error: 'You already have an active pick. Forfeit it or wait for its game to finish first.' });
-    return;
+  const activePick = active.rows[0];
+  if (activePick) {
+    if (new Date(activePick.startTime).getTime() <= Date.now()) {
+      res.status(409).json({ error: 'You already have an active pick. Forfeit it or wait for its game to finish first.' });
+      return;
+    }
+    // Active pick's game hasn't started yet - freely swap it for the new pick, no forfeit needed.
+    await query('delete from streak_picks where id = $1', [activePick.id]);
   }
 
   const pickId = randomUUID();
