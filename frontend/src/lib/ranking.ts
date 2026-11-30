@@ -48,3 +48,15 @@ export function isTopOnePercentEntry(rows: Array<{ totalPoints: number }>, row: 
   const cutoff = topOneCutoffPoints(rows);
   return row.totalPoints >= cutoff;
 }
+
+export function topOneCutoffByStreak(rows: Array<{ bestStreak?: number | null }>): number {
+  if (rows.length === 0) return Number.POSITIVE_INFINITY;
+  const topCount = Math.max(1, Math.ceil(rows.length * 0.01));
+  const sorted = [...rows].map((row) => row.bestStreak ?? 0).sort((a, b) => b - a);
+  return sorted[Math.min(rows.length - 1, topCount - 1)];
+}
+
+export function isTopOnePercentStreakEntry(rows: Array<{ bestStreak?: number | null }>, row: { bestStreak?: number | null }): boolean {
+  const cutoff = topOneCutoffByStreak(rows);
+  return (row.bestStreak ?? 0) >= cutoff;
+}

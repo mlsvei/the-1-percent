@@ -43,7 +43,8 @@ import {
   rankFromTopOneCount,
   rankForUserByPoints,
   percentileFromRank,
-  isTopOnePercentEntry
+  isTopOnePercentEntry,
+  isTopOnePercentStreakEntry
 } from './lib/ranking';
 
 type PickDraft = Record<string, { pickedWinner: string; confidencePoints: string }>;
@@ -3024,12 +3025,22 @@ export default function App() {
                           </span>
                         </div>
                         <ol className="list leaderboardList">
-                        {sortedRows.map((row, index) => (
+                        {sortedRows.map((row, index) => {
+                          const isTopOne = isTopOnePercentStreakEntry(rows, row);
+                          return (
                           <li key={`${contest.id}-${row.userId}`} className="leaderboardRow">
                             <span className="leaderboardRank">{index + 1}</span>
                             <div className="leaderboardEntryBody">
                               <div className="leaderboardNameCell">
                                 <button type="button" className="contestNameLink" onClick={() => onLeaderboardNameClick(contest.id, row.userId)}>{leaderboardDisplayName(row)}</button>
+                                {isTopOne ? (
+                                  <img
+                                    src="/logo-the-1-percent.png"
+                                    alt="Top 1%"
+                                    title="Top 1% finish"
+                                    className="leaderboardTopOneLogo"
+                                  />
+                                ) : null}
                                 <button type="button" className="secondary miniBtn" onClick={() => void onOpenUserStats(row.userId)}>Stats</button>
                               </div>
                               <div className="leaderboardMeta">
@@ -3039,7 +3050,8 @@ export default function App() {
                               </div>
                             </div>
                           </li>
-                        ))}
+                          );
+                        })}
                         </ol>
                       </div>
                       );
