@@ -674,8 +674,18 @@ function selectStreakSlate(games: NormalizedGame[], dates: string[]): Normalized
 // off dates already seeded in the games table - the whole point is to keep
 // discovering new days' games as the month progresses.
 async function syncStreakContest(contest: ContestRow): Promise<{ syncedGames: number; changedGameIds: string[] }> {
-  const dates = [easternDateString(0), easternDateString(1)];
-  const staleDates = await getRecentUngradedStreakDates(contest.id, dates[0]);
+  const rawDates = [easternDateString(0), easternDateString(1)];
+  // A Streak contest can be scoped to a calendar-day window (e.g. a
+  // month-long contest that hands off to a successor contest) via
+  // scoring_config.streakWindowStart/streakWindowEnd ('YYYY-MM-DD',
+  // inclusive, either end optional). Outside that window no new days are
+  // ever added - the rolling today/tomorrow fetch just comes back empty -
+  // but the stale-day grading refresh below still runs on `rawDates[0]` so
+  // a game still live right at the window's edge still reaches Final.
+  const windowStart = contest.scoring_config?.streakWindowStart as string | undefined;
+  const windowEnd = contest.scoring_config?.streakWindowEnd as string | undefined;
+  const dates = rawDates.filter((date) => (!windowStart || date >= windowStart) && (!windowEnd || date <= windowEnd));
+  const staleDates = await getRecentUngradedStreakDates(contest.id, rawDates[0]);
   const fetchDates = Array.from(new Set([...dates, ...staleDates]));
   const all: NormalizedGame[] = [];
 
