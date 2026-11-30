@@ -352,6 +352,33 @@ function isWithinStreakTimeWindow(iso: string): boolean {
   return totalMinutes >= STREAK_EARLIEST_MINUTE && totalMinutes <= STREAK_LATEST_MINUTE;
 }
 
+// Keeps the slate to games expected to actually be competitive - a
+// prohibitive favorite or a total longshot isn't an interesting pick.
+// Excludes a game once either side's moneyline reaches +500 (a longshot
+// that long) or -500 (a favorite that heavy). Applies in any sport whose
+// odds come from ESPN's scoreboard (NFL/NBA/NCAAM/soccer here - NHL is
+// sourced elsewhere and carries no odds in this pipeline). A game whose
+// line simply hasn't posted yet (both moneylines null) is let through
+// rather than excluded, since "no data" isn't the same as "known to be
+// lopsided".
+const STREAK_MONEYLINE_LONGSHOT = 500;
+const STREAK_MONEYLINE_HEAVY_FAVORITE = -500;
+
+// Backup signal alongside moneyline: a blowout's moneyline sometimes gets
+// pulled entirely ("OFF") while its point spread stays posted. Only
+// NFL/NBA/NCAAM carry a flat numeric spread in this feed (soccer's handicap
+// is a different shape and isn't checked here).
+const STREAK_MAX_POINT_SPREAD = 10;
+
+function isCompetitiveEnoughForStreak(game: NormalizedGame): boolean {
+  for (const price of [game.homeMoneyline, game.awayMoneyline]) {
+    if (price == null) continue;
+    if (price >= STREAK_MONEYLINE_LONGSHOT || price <= STREAK_MONEYLINE_HEAVY_FAVORITE) return false;
+  }
+  if (game.pointSpread != null && game.pointSpread >= STREAK_MAX_POINT_SPREAD) return false;
+  return true;
+}
+
 async function upsertContestGames(contestId: string, games: NormalizedGame[]): Promise<{ syncedGames: number; changedGameIds: string[] }> {
   const existingCountResult = await query<{ count: string }>('select count(*)::text as count from games where contest_id = $1', [
     contestId
@@ -738,7 +765,9 @@ async function syncStreakContest(contest: ContestRow): Promise<{ syncedGames: nu
   const knownTeams = all.filter(
     (game) => !isUnknownTeamName(game.homeTeam) && !isUnknownTeamName(game.awayTeam) && isWithinStreakTimeWindow(game.startTime)
   );
-  const pool = knownTeams.filter((game) => dates.includes(easternDateFromIso(game.startTime)));
+  const pool = knownTeams.filter(
+    (game) => dates.includes(easternDateFromIso(game.startTime)) && isCompetitiveEnoughForStreak(game)
+  );
   const staleRefresh = knownTeams.filter((game) => staleDates.includes(easternDateFromIso(game.startTime)));
 
   const existingIds = await getExistingStreakGameIds(contest.id);

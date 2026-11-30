@@ -22,6 +22,9 @@ type NbaGameItem = {
   Status?: string;
   HomeTeamScore?: number;
   AwayTeamScore?: number;
+  HomeMoneyline?: number;
+  AwayMoneyline?: number;
+  PointSpread?: number;
 } & AnyRecord;
 
 type CbbGameItem = {
@@ -32,6 +35,9 @@ type CbbGameItem = {
   Status?: string;
   HomeTeamScore?: number;
   AwayTeamScore?: number;
+  HomeMoneyline?: number;
+  AwayMoneyline?: number;
+  PointSpread?: number;
 } & AnyRecord;
 
 type NhlGameItem = {
@@ -59,6 +65,8 @@ type SoccerGameItem = {
   AwayTeamScore?: number;
   WinningTeam?: string;
   FavoriteTeam?: string;
+  HomeMoneyline?: number;
+  AwayMoneyline?: number;
 } & AnyRecord;
 
 type EspnSoccerGameItem = SoccerGameItem;
@@ -325,7 +333,7 @@ type EspnEvent = {
   id: string;
   date: string;
   status?: { type?: { completed?: boolean; description?: string } };
-  competitions?: Array<{ competitors?: EspnCompetitor[] }>;
+  competitions?: Array<{ competitors?: EspnCompetitor[]; odds?: unknown[] }>;
 };
 
 function normalizeEspnNflEvent(event: EspnEvent, week: number): NormalizedGame | null {
@@ -341,6 +349,8 @@ function normalizeEspnNflEvent(event: EspnEvent, week: number): NormalizedGame |
   const completed = event.status?.type?.completed === true;
   const status = event.status?.type?.description ?? 'Scheduled';
   const winner = completed ? (home.winner ? homeTeam : away.winner ? awayTeam : null) : null;
+  const competition = asRecord(event.competitions?.[0]);
+  const moneylinePrices = extractMoneylinePrices(competition);
 
   return {
     providerGameId: `ESPN-${event.id}`,
@@ -351,6 +361,9 @@ function normalizeEspnNflEvent(event: EspnEvent, week: number): NormalizedGame |
     status,
     homeScore,
     awayScore,
+    homeMoneyline: moneylinePrices?.home ?? null,
+    awayMoneyline: moneylinePrices?.away ?? null,
+    pointSpread: extractPointSpread(competition) ?? null,
     winner,
     week
   };
@@ -426,6 +439,8 @@ async function fetchEspnNbaGamesByDate(date: string): Promise<NbaGameItem[]> {
     const statusType = asRecord(statusObj.type);
     const status = pickString(statusObj.type as string, statusType.detail, statusType.description, statusType.state) ?? 'Scheduled';
 
+    const moneylinePrices = extractMoneylinePrices(competition);
+
     return {
       id: pickString(event.id, competition.id) ?? `${awayName}-${homeName}-${date}`,
       HomeTeam: homeName,
@@ -433,7 +448,10 @@ async function fetchEspnNbaGamesByDate(date: string): Promise<NbaGameItem[]> {
       DateTime: pickString(competition.date, event.date) ?? new Date(0).toISOString(),
       Status: status,
       HomeTeamScore: homeScore,
-      AwayTeamScore: awayScore
+      AwayTeamScore: awayScore,
+      HomeMoneyline: moneylinePrices?.home,
+      AwayMoneyline: moneylinePrices?.away,
+      PointSpread: extractPointSpread(competition)
     } as NbaGameItem;
   });
 }
@@ -474,6 +492,8 @@ async function fetchEspnCbbGamesByDate(date: string): Promise<CbbGameItem[]> {
     const statusType = asRecord(statusObj.type);
     const status = pickString(statusObj.type as string, statusType.detail, statusType.description, statusType.state) ?? 'Scheduled';
 
+    const moneylinePrices = extractMoneylinePrices(competition);
+
     return {
       GameID: Number(pickString(event.id, competition.id) ?? String(Date.now())),
       HomeTeam: homeName,
@@ -481,7 +501,10 @@ async function fetchEspnCbbGamesByDate(date: string): Promise<CbbGameItem[]> {
       DateTime: pickString(competition.date, event.date) ?? new Date(0).toISOString(),
       Status: status,
       HomeTeamScore: homeScore,
-      AwayTeamScore: awayScore
+      AwayTeamScore: awayScore,
+      HomeMoneyline: moneylinePrices?.home,
+      AwayMoneyline: moneylinePrices?.away,
+      PointSpread: extractPointSpread(competition)
     } as CbbGameItem;
   });
 }
@@ -532,19 +555,40 @@ export async function fetchCbbGamesByDate(date: string): Promise<CbbGameItem[]> 
 // just another entry here.
 const SOCCER_LEAGUE_PATHS = ['uefa.champions', 'eng.1', 'esp.1', 'ger.1', 'usa.1'];
 
+// DraftKings point spread (via ESPN's scoreboard, already fetched - no extra
+// call) - the absolute margin the favorite is expected to win by. A backup
+// signal alongside moneyline for keeping the Streak slate competitive (a
+// blowout sometimes has its moneyline pulled entirely while the spread stays
+// posted). Only basketball/football carry a flat numeric spread like this -
+// soccer's handicap is a different (goal-based) shape, so this only applies
+// to NFL/NBA/NCAAM. Returns undefined once no longer posted.
+function extractPointSpread(competition: AnyRecord): number | undefined {
+  const odds = Array.isArray(competition.odds) ? (competition.odds as AnyRecord[]) : [];
+  const spread = Number(odds[0]?.spread);
+  return Number.isFinite(spread) ? Math.abs(spread) : undefined;
+}
+
 // DraftKings moneyline odds (via ESPN's scoreboard, already fetched - no
-// extra call) - whichever side has the negative (shorter) price is the
-// favorite. Returns undefined when no odds are posted for this match.
-function extractSoccerFavorite(competition: AnyRecord, homeName: string, awayName: string): string | undefined {
+// extra call). Returns undefined for either side once odds are no longer
+// posted (the game has started or finished) or the book has them "OFF".
+function extractMoneylinePrices(competition: AnyRecord): { home: number; away: number } | undefined {
   const odds = Array.isArray(competition.odds) ? (competition.odds as AnyRecord[]) : [];
   const moneyline = asRecord(odds[0]?.moneyline);
   if (!moneyline.home || !moneyline.away) return undefined;
 
   const homePrice = Number(asRecord(asRecord(moneyline.home).close ?? asRecord(moneyline.home).open).odds);
   const awayPrice = Number(asRecord(asRecord(moneyline.away).close ?? asRecord(moneyline.away).open).odds);
-  if (!Number.isFinite(homePrice) || !Number.isFinite(awayPrice) || homePrice === awayPrice) return undefined;
+  if (!Number.isFinite(homePrice) || !Number.isFinite(awayPrice)) return undefined;
 
-  return homePrice < awayPrice ? homeName : awayName;
+  return { home: homePrice, away: awayPrice };
+}
+
+// Whichever side has the negative (shorter) price is the favorite. Returns
+// undefined when no odds are posted, or it's a pick'em (equal prices).
+function extractSoccerFavorite(competition: AnyRecord, homeName: string, awayName: string): string | undefined {
+  const prices = extractMoneylinePrices(competition);
+  if (!prices || prices.home === prices.away) return undefined;
+  return prices.home < prices.away ? homeName : awayName;
 }
 
 async function fetchEspnSoccerGamesByDate(date: string, leaguePath: string): Promise<EspnSoccerGameItem[]> {
@@ -584,6 +628,8 @@ async function fetchEspnSoccerGamesByDate(date: string, leaguePath: string): Pro
           ? awayName
           : undefined;
 
+    const moneylinePrices = extractMoneylinePrices(competition);
+
     return {
       GameID: Number(pickString(event.id, competition.id) ?? String(Date.now())),
       HomeTeam: homeName,
@@ -593,7 +639,9 @@ async function fetchEspnSoccerGamesByDate(date: string, leaguePath: string): Pro
       HomeTeamScore: homeScore,
       AwayTeamScore: awayScore,
       WinningTeam: winner,
-      FavoriteTeam: extractSoccerFavorite(competition, homeName, awayName)
+      FavoriteTeam: extractSoccerFavorite(competition, homeName, awayName),
+      HomeMoneyline: moneylinePrices?.home,
+      AwayMoneyline: moneylinePrices?.away
     } as EspnSoccerGameItem;
   });
 }
@@ -793,6 +841,9 @@ export type NormalizedGame = {
   winner: string | null;
   week: number | null;
   favoriteTeam?: string | null;
+  homeMoneyline?: number | null;
+  awayMoneyline?: number | null;
+  pointSpread?: number | null;
 };
 
 function normalizeCommonGame(item: AnyRecord): {
@@ -805,6 +856,9 @@ function normalizeCommonGame(item: AnyRecord): {
   awayScore: number | null;
   winner: string | null;
   week: number | null;
+  homeMoneyline: number | null;
+  awayMoneyline: number | null;
+  pointSpread: number | null;
 } {
   const { homeTeam, awayTeam } = extractTeams(item);
   const { homeScore, awayScore } = extractScores(item);
@@ -819,6 +873,10 @@ function normalizeCommonGame(item: AnyRecord): {
     pickString(item.WinningTeam, item.winner as string, teamNameFrom(asRecord(item.winnerTeam)), teamNameFrom(asRecord(asRecord(item.teams).winner))) ??
     inferWinnerFromScores(homeTeam, awayTeam, homeScore, awayScore);
 
+  const homeMoneyline = pickNumber(item.HomeMoneyline) ?? null;
+  const awayMoneyline = pickNumber(item.AwayMoneyline) ?? null;
+  const pointSpread = pickNumber(item.PointSpread) ?? null;
+
   return {
     providerGameId,
     homeTeam: homeTeam ?? 'Unknown Home',
@@ -828,7 +886,10 @@ function normalizeCommonGame(item: AnyRecord): {
     homeScore,
     awayScore,
     winner,
-    week: null
+    week: null,
+    homeMoneyline,
+    awayMoneyline,
+    pointSpread
   };
 }
 
