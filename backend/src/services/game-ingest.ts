@@ -357,10 +357,8 @@ function isWithinStreakTimeWindow(iso: string): boolean {
 // Excludes a game once either side's moneyline reaches +500 (a longshot
 // that long) or -500 (a favorite that heavy). Applies in any sport whose
 // odds come from ESPN's scoreboard (NFL/NBA/NCAAM/soccer here - NHL is
-// sourced elsewhere and carries no odds in this pipeline). A game whose
-// line simply hasn't posted yet (both moneylines null) is let through
-// rather than excluded, since "no data" isn't the same as "known to be
-// lopsided".
+// sourced elsewhere and carries no odds in this pipeline, so it's exempt
+// from this whole check rather than having every game excluded).
 const STREAK_MONEYLINE_LONGSHOT = 500;
 const STREAK_MONEYLINE_HEAVY_FAVORITE = -500;
 
@@ -370,7 +368,18 @@ const STREAK_MONEYLINE_HEAVY_FAVORITE = -500;
 // is a different shape and isn't checked here).
 const STREAK_MAX_POINT_SPREAD = 10;
 
+const STREAK_ODDS_COVERED_SPORTS = new Set<NormalizedGame['sport']>(['NFL', 'NBA', 'NCAAM', 'SOCCER']);
+
 function isCompetitiveEnoughForStreak(game: NormalizedGame): boolean {
+  if (!STREAK_ODDS_COVERED_SPORTS.has(game.sport)) return true;
+
+  // A "buy game" (a mismatched opponent scheduled purely for a payout, common
+  // in early-season college basketball) is often so lopsided that books don't
+  // bother listing a line at all - no moneyline and no spread. Rather than
+  // letting that silence through as "unknown", treat having no odds data
+  // whatsoever as itself a sign the game isn't a real, competitive matchup.
+  if (game.homeMoneyline == null && game.awayMoneyline == null && game.pointSpread == null) return false;
+
   for (const price of [game.homeMoneyline, game.awayMoneyline]) {
     if (price == null) continue;
     if (price >= STREAK_MONEYLINE_LONGSHOT || price <= STREAK_MONEYLINE_HEAVY_FAVORITE) return false;
