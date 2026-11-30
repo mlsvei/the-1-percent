@@ -8,11 +8,26 @@ type ContestAggregate = {
   status: ContestStatus;
   starts_at: string;
   lock_mode: 'PER_GAME' | 'FULL_BRACKET' | 'PER_ROUND';
+  scoring_config: Record<string, unknown> | null;
   game_count: number;
   final_count: number;
   earliest_start: string | null;
   latest_start: string | null;
 };
+
+// Midnight Eastern at the start of the day after `dateKey` - i.e. the exact
+// moment `dateKey` ends in Eastern time, DST-aware.
+function easternEndOfDay(dateKey: string): Date {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const nextDayKey = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+  const probe = new Date(`${nextDayKey}T12:00:00Z`);
+  const offsetPart =
+    new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'shortOffset' })
+      .formatToParts(probe)
+      .find((p) => p.type === 'timeZoneName')?.value ?? 'GMT-5';
+  const hours = Number(offsetPart.match(/GMT([+-]\d+)/)?.[1] ?? -5);
+  return new Date(Date.parse(`${nextDayKey}T00:00:00Z`) - hours * 60 * 60000);
+}
 
 function isFinalLikeStatus(status: string | null): boolean {
   if (!status) return false;
@@ -22,18 +37,34 @@ function isFinalLikeStatus(status: string | null): boolean {
     normalized === 'off' ||
     normalized.startsWith('f/') ||
     normalized.startsWith('f ') ||
-    normalized.includes('complete')
+    normalized.includes('complete') ||
+    normalized === 'ft' // soccer's "Full Time" status
   );
 }
 
 function nextContestStatus(contest: ContestAggregate, now: Date): ContestStatus {
   if (contest.status === 'DRAFT') return 'DRAFT';
 
-  // Streak for the Peak keeps ingesting new games every day for the whole
-  // month - it has no fixed game set, so the finite-game-set LOCKED/COMPLETE
-  // logic below would wrongly flip it between picks. Its OPEN/DRAFT state is
-  // the admin's manual Publish/Send-to-Draft toggle instead.
-  if (contest.type === 'STREAK') return contest.status;
+  if (contest.type === 'STREAK') {
+    // Streak for the Peak keeps ingesting new games every day for the whole
+    // month in general, so it has no fixed game set - its OPEN/DRAFT state is
+    // the admin's manual Publish/Send-to-Draft toggle. The one exception is a
+    // contest capped to a calendar-day window (scoring_config.streakWindowEnd,
+    // set when a successor contest takes over): once that day has passed, so
+    // no further games will ever be added, and every game it ever got is
+    // final, the contest has genuinely finished - which matters for things
+    // like the Top 1% Finishes leaderboard only counting real finishes.
+    if (contest.status === 'OPEN') {
+      const windowEnd = contest.scoring_config?.streakWindowEnd as string | undefined;
+      if (windowEnd) {
+        const windowClosed = now.getTime() >= easternEndOfDay(windowEnd).getTime();
+        if (windowClosed && contest.game_count > 0 && contest.final_count >= contest.game_count) {
+          return 'COMPLETE';
+        }
+      }
+    }
+    return contest.status;
+  }
 
   if (contest.game_count > 0 && contest.final_count >= contest.game_count) {
     return 'COMPLETE';
@@ -65,6 +96,7 @@ export async function refreshContestStatuses(contestId?: string): Promise<void> 
        c.status,
        c.starts_at,
        c.lock_mode,
+       c.scoring_config,
        count(g.id)::int as game_count,
        count(*) filter (
          where g.id is not null and (
@@ -74,6 +106,7 @@ export async function refreshContestStatuses(contestId?: string): Promise<void> 
            or lower(coalesce(g.status, '')) like 'f/%'
            or lower(coalesce(g.status, '')) like 'f %'
            or lower(coalesce(g.status, '')) like '%complete%'
+           or lower(coalesce(g.status, '')) = 'ft'
          )
        )::int as final_count,
        min(g.start_time) as earliest_start,
@@ -81,7 +114,7 @@ export async function refreshContestStatuses(contestId?: string): Promise<void> 
      from contests c
      left join games g on g.contest_id = c.id
      ${where}
-     group by c.id, c.type, c.status, c.starts_at, c.lock_mode`,
+     group by c.id, c.type, c.status, c.starts_at, c.lock_mode, c.scoring_config`,
     params
   );
 

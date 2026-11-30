@@ -589,11 +589,18 @@ contestsRouter.get('/leaderboards/top-one', requireUser, async (_req, res) => {
     topOneCount: number;
     contestsEntered: number;
   }>(
-    `with ordered as (
-       select e.contest_id, e.user_id, e.total_points, e.submitted_at,
-              row_number() over (partition by e.contest_id order by e.total_points desc, e.submitted_at asc nulls last) as rn,
-              count(*) over (partition by e.contest_id) as n
+    `with entry_scores as (
+       select e.id, e.contest_id, e.user_id, e.submitted_at,
+              case when c.type = 'STREAK' then e.best_streak else e.total_points end as score
        from entries e
+       join contests c on c.id = e.contest_id
+       where c.status = 'COMPLETE'
+     ),
+     ordered as (
+       select contest_id, user_id, score, submitted_at,
+              row_number() over (partition by contest_id order by score desc, submitted_at asc nulls last) as rn,
+              count(*) over (partition by contest_id) as n
+       from entry_scores
      ),
      cutoffs as (
        select contest_id, greatest(1, ceil((n * 0.01)::numeric))::int as top_count
@@ -601,7 +608,7 @@ contestsRouter.get('/leaderboards/top-one', requireUser, async (_req, res) => {
        group by contest_id, n
      ),
      cutoff_points as (
-       select o.contest_id, min(o.total_points) as cutoff_points
+       select o.contest_id, min(o.score) as cutoff_score
        from ordered o
        join cutoffs c on c.contest_id = o.contest_id
        where o.rn <= c.top_count
@@ -611,7 +618,7 @@ contestsRouter.get('/leaderboards/top-one', requireUser, async (_req, res) => {
        select o.contest_id, o.user_id
        from ordered o
        join cutoff_points cp on cp.contest_id = o.contest_id
-       where o.total_points >= cp.cutoff_points
+       where o.score >= cp.cutoff_score
        group by o.contest_id, o.user_id
      ),
      counts as (
