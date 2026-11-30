@@ -4003,19 +4003,43 @@ export default function App() {
                                     <>
                                       <div className="muted olympicMeta">{gameProp.label}</div>
                                       {hasStarted ? (
-                                        <>
-                                          <p className="muted">
-                                            {gameProp.status === 'GRADED'
-                                              ? `Result: ${gameProp.resultKey === gameProp.optionAKey ? gameProp.optionALabel : gameProp.optionBLabel}`
-                                              : gameProp.status === 'VOID'
-                                                ? 'Voided'
-                                                : 'Pending result'}
-                                            {myPick ? (
-                                              <span className={'streakMyPickNote ' + myPickClass}>
-                                                {' '}(Your pick: {myPick.selectedOptionLabel} - {myPick.status})
-                                              </span>
-                                            ) : null}
-                                          </p>
+                                        <div className="olympicTeamButtons">
+                                          <div
+                                            className={
+                                              'teamPickBtn readOnly ' +
+                                              (isActiveGame && activePick?.pickedWinner === gameProp.optionAKey
+                                                ? 'selected'
+                                                : gameProp.status === 'GRADED' && gameProp.resultKey === gameProp.optionAKey
+                                                  ? 'gameWinner'
+                                                  : '')
+                                            }
+                                          >
+                                            <span>{gameProp.optionALabel}</span>
+                                            <span className="pickPct">{pickPercentFor(game.id, gameProp.optionAKey)}</span>
+                                          </div>
+                                          <div
+                                            className={
+                                              'teamPickBtn readOnly ' +
+                                              (isActiveGame && activePick?.pickedWinner === gameProp.optionBKey
+                                                ? 'selected'
+                                                : gameProp.status === 'GRADED' && gameProp.resultKey === gameProp.optionBKey
+                                                  ? 'gameWinner'
+                                                  : '')
+                                            }
+                                          >
+                                            <span>{gameProp.optionBLabel}</span>
+                                            <span className="pickPct">{pickPercentFor(game.id, gameProp.optionBKey)}</span>
+                                          </div>
+                                          {gameProp.status === 'VOID' ? (
+                                            <p className="muted">Voided - this prop couldn't be resolved.</p>
+                                          ) : gameProp.status === 'OPEN' ? (
+                                            <p className="muted">Pending result</p>
+                                          ) : null}
+                                          {myPick ? (
+                                            <p className={'streakMyPickNote ' + myPickClass}>
+                                              Your pick: {myPick.selectedOptionLabel} - {myPick.status}
+                                            </p>
+                                          ) : null}
                                           {isActiveGame ? (
                                             <button
                                               type="button"
@@ -4026,7 +4050,7 @@ export default function App() {
                                               Forfeit Pick
                                             </button>
                                           ) : null}
-                                        </>
+                                        </div>
                                       ) : (
                                         <div className="olympicTeamButtons">
                                           <button
