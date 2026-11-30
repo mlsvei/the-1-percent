@@ -3777,7 +3777,7 @@ export default function App() {
                         if (isNflPickemContest) {
                           const statusLower = game.status.toLowerCase();
                           const isGraded = Boolean(game.winner) || statusLower.includes('final') || statusLower.includes('complete');
-                          const isLive = !isGraded && statusLower.includes('progress');
+                          const isLive = !isGraded && new Date(game.startTime).getTime() <= nowMs;
                           const awayWon = isGraded && game.winner === game.awayTeam;
                           const homeWon = isGraded && game.winner === game.homeTeam;
                           const awayLogo = nflLogoUrl(game.awayTeam);
@@ -3821,7 +3821,7 @@ export default function App() {
                                   {homeResult}
                                 </button>
                               </div>
-                              {isGraded && game.awayScore !== null && game.homeScore !== null ? (
+                              {game.awayScore !== null && game.homeScore !== null ? (
                                 <div className="nflPickScoreBar">
                                   <span className="nflScoreValue">{game.awayScore}</span>
                                   <span className="nflScoreSep">-</span>
