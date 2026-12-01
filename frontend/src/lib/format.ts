@@ -48,6 +48,15 @@ export function streakSlateCutoffIso(dateKey: string): string {
   return new Date(utcMillis).toISOString();
 }
 
+// A Streak contest scoped to a calendar-day window (scoring_config.
+// streakWindowEnd) actually ends at 10pm Eastern on that day - the same
+// finalize-cutoff moment as "the day after" per streakSlateCutoffIso.
+export function streakContestEndIso(windowEnd: string): string {
+  const [y, m, d] = windowEnd.split('-').map(Number);
+  const nextDayKey = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+  return streakSlateCutoffIso(nextDayKey);
+}
+
 export function toLocalDateTimeValue(iso: string): string {
   const d = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, '0');

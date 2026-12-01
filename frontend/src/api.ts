@@ -71,6 +71,8 @@ export type Contest = {
     tiebreaker?: { prompt?: string };
     tiebreakers?: Record<string, string>;
     nfl?: { fromDate?: string; toDate?: string };
+    streakWindowStart?: string;
+    streakWindowEnd?: string;
   } | null;
 };
 
@@ -165,6 +167,8 @@ export type Entry = {
   userId: string;
   submittedAt: string;
   totalPoints: number;
+  currentStreak?: number;
+  bestStreak?: number;
   isComplete: boolean;
 };
 

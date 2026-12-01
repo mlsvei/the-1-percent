@@ -36,7 +36,7 @@ import {
 import { renderBracketTeamIcon, renderUefaTeamIcon } from './lib/bracketIcons';
 import { MarchRegionView, MARCH_MADNESS_SEEDS, NCAAB_CONFERENCE_TEAMS } from './lib/marchMadness';
 import { nbaLogoUrl, nhlLogoUrl, nflLogoUrl } from './lib/teamAssets';
-import { ContestSportFilter, fmtDate, fmtDateEastern, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter } from './lib/format';
+import { ContestSportFilter, fmtDate, fmtDateEastern, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter } from './lib/format';
 import {
   leaderboardDisplayName,
   rankFromPoints,
@@ -2489,7 +2489,10 @@ export default function App() {
                       <li key={entry.id} className="contestCard">
                         <div className="contestCardMain">
                           <strong>{contest?.name ?? entry.contestId}</strong>
-                          <span className="contestMeta">{contest ? `${contestTypeLabel(contest)} · ${contest.status}` : 'Contest'} · {entry.totalPoints} pts</span>
+                          <span className="contestMeta">
+                            {contest ? `${contestTypeLabel(contest)} · ${contest.status}` : 'Contest'} ·{' '}
+                            {contest?.type === 'STREAK' ? `${entry.currentStreak ?? 0} current streak` : `${entry.totalPoints} pts`}
+                          </span>
                           <span className={entry.isComplete ? 'entryBadge entered' : 'entryBadge incomplete'}>
                             {entry.isComplete ? 'All Picks Submitted' : 'Picks Incomplete'}
                           </span>
@@ -3122,8 +3125,11 @@ export default function App() {
                         const contestEntry = entryByContestId.get(contest.id);
                         const hasEntered = !!contestEntry;
                         const isComplete = contestEntry?.isComplete === true;
-                        const lockCountdown = countdownWithin24h(contest.lockAt, nowMs);
-                        const lockLabel = contest.lockAt ? fmtDateEastern(contest.lockAt) + ' ET' : null;
+                        const streakWindowEnd = contest.type === 'STREAK' ? contest.scoringConfig?.streakWindowEnd : null;
+                        const timingIso = streakWindowEnd ? streakContestEndIso(streakWindowEnd) : contest.lockAt;
+                        const timingVerb = streakWindowEnd ? 'Ends' : 'Locks';
+                        const lockCountdown = countdownWithin24h(timingIso, nowMs);
+                        const lockLabel = timingIso ? fmtDateEastern(timingIso) + ' ET' : null;
                         const nextGameLockIso = contest.nextGameLockAt || (contest.lockMode !== 'PER_GAME' ? contest.startTime || contest.startsAt : null);
                         const action = contestPrimaryAction(contest);
 
@@ -3134,7 +3140,7 @@ export default function App() {
                               <span className="contestMeta">{contestTypeLabel(contest)}</span>
                               {lockLabel ? (
                                 <span className="contestTimingLine">
-                                  <span>Locks {lockLabel}{lockCountdown ? ` (${lockCountdown})` : ''}</span>
+                                  <span>{timingVerb} {lockLabel}{lockCountdown ? ` (${lockCountdown})` : ''}</span>
                                 </span>
                               ) : null}
                               {nextGameLockIso ? (
@@ -3240,7 +3246,7 @@ export default function App() {
                       return (
                         <li key={entry.id}>
                           <strong>{contest?.name ?? entry.contestId}</strong>
-                          <span>{entry.totalPoints} pts</span>
+                          <span>{contest?.type === 'STREAK' ? `${entry.bestStreak ?? 0} best streak` : `${entry.totalPoints} pts`}</span>
                           <button type="button" className="secondary" onClick={() => openContestPage(entry.contestId)}>{action.label}</button>
                         </li>
                       );
@@ -3254,8 +3260,11 @@ export default function App() {
                 const primaryOnClick = primaryAction.label === 'View Leaderboard'
                   ? () => openContestLeaderboard(selectedContest.id)
                   : () => scrollToSection('contest-workspace');
-                const lockCountdown = countdownWithin24h(selectedContest.lockAt, nowMs);
-                const lockLabel = selectedContest.lockAt ? fmtDateEastern(selectedContest.lockAt) + ' ET' : null;
+                const streakWindowEnd = selectedContest.type === 'STREAK' ? selectedContest.scoringConfig?.streakWindowEnd : null;
+                const timingIso = streakWindowEnd ? streakContestEndIso(streakWindowEnd) : selectedContest.lockAt;
+                const timingVerb = streakWindowEnd ? 'Ends' : 'Locks';
+                const lockCountdown = countdownWithin24h(timingIso, nowMs);
+                const lockLabel = timingIso ? fmtDateEastern(timingIso) + ' ET' : null;
                 const nextGameLockIso =
                   selectedContest.nextGameLockAt ||
                   (selectedContest.lockMode !== 'PER_GAME' ? selectedContest.startTime || selectedContest.startsAt : null);
@@ -3266,7 +3275,7 @@ export default function App() {
                       <div>
                         <span className={'statusPill statusPill-' + selectedContest.status.toLowerCase()}>{selectedContest.status}</span>
                         <h2>{selectedContest.name}</h2>
-                        <p className="muted">{contestTypeLabel(selectedContest)}{lockLabel ? ` · Locks ${lockLabel}${lockCountdown ? ` (${lockCountdown})` : ''}` : ''}</p>
+                        <p className="muted">{contestTypeLabel(selectedContest)}{lockLabel ? ` · ${timingVerb} ${lockLabel}${lockCountdown ? ` (${lockCountdown})` : ''}` : ''}</p>
                         {nextGameLockIso ? (
                           <p className="firstGameLockLine">Next game locks in <LiveCountdown targetIso={nextGameLockIso} /></p>
                         ) : null}

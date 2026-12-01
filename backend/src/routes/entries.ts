@@ -122,6 +122,8 @@ entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, 
     userId: string;
     submittedAt: string;
     totalPoints: number;
+    currentStreak: number;
+    bestStreak: number;
     contestType: 'PICKEM_NFL' | 'PICKEM_NBA' | 'PICKEM_NHL' | 'BRACKET_NCAAM' | 'STREAK';
     scoringConfig: Record<string, unknown> | null;
   }>(
@@ -130,6 +132,8 @@ entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, 
             e.user_id as "userId",
             e.submitted_at as "submittedAt",
             e.total_points as "totalPoints",
+            e.current_streak as "currentStreak",
+            e.best_streak as "bestStreak",
             c.type as "contestType",
             c.scoring_config as "scoringConfig"
      from entries e
@@ -233,6 +237,8 @@ entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, 
       userId: entry.userId,
       submittedAt: entry.submittedAt,
       totalPoints: entry.totalPoints,
+      currentStreak: entry.currentStreak,
+      bestStreak: entry.bestStreak,
       isComplete
     };
   });
