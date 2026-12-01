@@ -69,6 +69,7 @@ export const NBA_TEAM_ALIAS_ABBR: Record<string, string> = {
   SAS: 'sa',
   TOR: 'tor',
   UTA: 'utah',
+  UTAH: 'utah',
   WAS: 'wsh',
   WSH: 'wsh'
 };

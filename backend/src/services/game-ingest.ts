@@ -388,6 +388,54 @@ function isCompetitiveEnoughForStreak(game: NormalizedGame): boolean {
   return true;
 }
 
+// One deliberate exception to the competitiveness filter above: each day may
+// include a single "easy pick" - a heavy favorite, but still bounded rather
+// than an arbitrary blowout. Qualifies on moneyline (-600 to -2000 on the
+// favorite's side) or point spread (11 to 25), either of which already fails
+// isCompetitiveEnoughForStreak, so this and that filter are mutually
+// exclusive by construction.
+const STREAK_HEAVY_FAVORITE_MONEYLINE_MAX = -600;
+const STREAK_HEAVY_FAVORITE_MONEYLINE_MIN = -2000;
+const STREAK_HEAVY_FAVORITE_SPREAD_MIN = 11;
+const STREAK_HEAVY_FAVORITE_SPREAD_MAX = 25;
+
+function isHeavyFavoriteBonusCandidate(game: NormalizedGame): boolean {
+  if (!STREAK_ODDS_COVERED_SPORTS.has(game.sport)) return false;
+
+  const moneylineQualifies = [game.homeMoneyline, game.awayMoneyline].some(
+    (price) => price != null && price <= STREAK_HEAVY_FAVORITE_MONEYLINE_MAX && price >= STREAK_HEAVY_FAVORITE_MONEYLINE_MIN
+  );
+  const spreadQualifies =
+    game.pointSpread != null && game.pointSpread >= STREAK_HEAVY_FAVORITE_SPREAD_MIN && game.pointSpread <= STREAK_HEAVY_FAVORITE_SPREAD_MAX;
+
+  return moneylineQualifies || spreadQualifies;
+}
+
+// Deterministic per-day pick among the day's heavy-favorite candidates, so a
+// re-sync doesn't swap which "easy pick" is showing every 30 seconds.
+function stableHash(input: string): number {
+  let hash = 0;
+  for (let i = 0; i < input.length; i += 1) {
+    hash = (hash * 31 + input.charCodeAt(i)) >>> 0;
+  }
+  return hash;
+}
+
+// Picks at most one heavy-favorite "easy pick" per calendar day from the
+// given candidates (already date/time-window filtered, pre-competitiveness).
+function selectHeavyFavoriteBonusGames(candidates: NormalizedGame[], dates: string[], contestId: string): NormalizedGame[] {
+  const picks: NormalizedGame[] = [];
+  for (const date of dates) {
+    const eligible = candidates
+      .filter((game) => easternDateFromIso(game.startTime) === date && isHeavyFavoriteBonusCandidate(game))
+      .sort((a, b) => a.providerGameId.localeCompare(b.providerGameId));
+    if (eligible.length === 0) continue;
+    const index = stableHash(`${contestId}|${date}`) % eligible.length;
+    picks.push(eligible[index]);
+  }
+  return picks;
+}
+
 async function upsertContestGames(contestId: string, games: NormalizedGame[]): Promise<{ syncedGames: number; changedGameIds: string[] }> {
   const existingCountResult = await query<{ count: string }>('select count(*)::text as count from games where contest_id = $1', [
     contestId
@@ -776,12 +824,12 @@ async function syncStreakContest(contest: ContestRow): Promise<{ syncedGames: nu
   // game whose reported start time shifts slightly after the fact (ESPN
   // revising it post-game, e.g. for a playoff match) would silently stop
   // being refreshed and never reach Final.
-  const pool = knownTeams.filter(
-    (game) =>
-      dates.includes(easternDateFromIso(game.startTime)) &&
-      isWithinStreakTimeWindow(game.startTime) &&
-      isCompetitiveEnoughForStreak(game)
+  const dateScopedCandidates = knownTeams.filter(
+    (game) => dates.includes(easternDateFromIso(game.startTime)) && isWithinStreakTimeWindow(game.startTime)
   );
+  const competitivePool = dateScopedCandidates.filter(isCompetitiveEnoughForStreak);
+  const heavyFavoriteBonusPicks = selectHeavyFavoriteBonusGames(dateScopedCandidates, dates, contest.id);
+  const pool = [...competitivePool, ...heavyFavoriteBonusPicks];
   const staleRefresh = knownTeams.filter((game) => staleDates.includes(easternDateFromIso(game.startTime)));
 
   const existingIds = await getExistingStreakGameIds(contest.id);
@@ -800,6 +848,17 @@ async function syncStreakContest(contest: ContestRow): Promise<{ syncedGames: nu
   }
 
   const limited = selectStreakSlate(candidatePool, dates);
+  // The per-sport/day cap's even downsampling could otherwise drop the day's
+  // one heavy-favorite "easy pick" by chance - force it back in (as long as
+  // it wasn't itself excluded by the finalized-day check above) rather than
+  // leaving it to luck, since the whole point is that it's actually there.
+  const limitedIds = new Set(limited.map((game) => game.providerGameId));
+  for (const bonus of heavyFavoriteBonusPicks) {
+    if (candidatePool.includes(bonus) && !limitedIds.has(bonus.providerGameId)) {
+      limited.push(bonus);
+      limitedIds.add(bonus.providerGameId);
+    }
+  }
   const result = await upsertContestGames(contest.id, limited);
 
   // A day that's already rolled past "today"/"tomorrow" is done being
