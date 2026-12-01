@@ -253,7 +253,7 @@ export async function gradeOpenStreakProps(contestId: string): Promise<void> {
       continue;
     }
 
-    const isFinal = /final/i.test(gameStatus) || gameStatus.trim().toLowerCase() === 'ft';
+    const isFinal = /final/i.test(gameStatus) || gameStatus.trim().toLowerCase().startsWith('ft');
 
     for (const prop of props) {
       if (prop.propType === 'FIRST_TD') {

@@ -321,7 +321,7 @@ async function gradeStreakContest(contest: ContestRow): Promise<{ contestId: str
           (sp.prop_id is null and g.winner is not null)
           or (
             sp.prop_id is null and g.winner is null
-            and (g.status ilike '%final%' or g.status = 'FT')
+            and (g.status ilike '%final%' or g.status ilike 'FT%')
           )
           or (sp.prop_id is not null and p.status in ('GRADED','VOID'))
         )`,

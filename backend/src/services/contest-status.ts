@@ -38,7 +38,7 @@ function isFinalLikeStatus(status: string | null): boolean {
     normalized.startsWith('f/') ||
     normalized.startsWith('f ') ||
     normalized.includes('complete') ||
-    normalized === 'ft' // soccer's "Full Time" status
+    normalized.startsWith('ft') // soccer's "Full Time" status, including extra-time/penalties variants like "FT-Pens"
   );
 }
 

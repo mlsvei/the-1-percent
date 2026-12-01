@@ -191,7 +191,7 @@ function inferWinner(status: string, game: NormalizedGame): string | null {
     normalized.startsWith('f/') ||
     normalized.startsWith('f ') ||
     normalized.includes('complete') ||
-    normalized === 'ft'; // soccer's "Full Time" status
+    normalized.startsWith('ft'); // soccer's "Full Time" status, including extra-time/penalties variants like "FT-Pens"
 
   if (!isFinal) {
     return null;
@@ -769,13 +769,18 @@ async function syncStreakContest(contest: ContestRow): Promise<{ syncedGames: nu
   // Early-season multi-team events (holiday tournaments, etc.) show their later
   // rounds as "TBD @ TBD" on ESPN's scoreboard until an earlier round decides
   // the participants. Excluded here rather than shown and picked, since a user
-  // picking a TBD game before it's filled in would be confusing. Also keeps
-  // the slate within a 9am-10:30pm ET pick window.
-  const knownTeams = all.filter(
-    (game) => !isUnknownTeamName(game.homeTeam) && !isUnknownTeamName(game.awayTeam) && isWithinStreakTimeWindow(game.startTime)
-  );
+  // picking a TBD game before it's filled in would be confusing.
+  const knownTeams = all.filter((game) => !isUnknownTeamName(game.homeTeam) && !isUnknownTeamName(game.awayTeam));
+  // The 9am-10:30pm ET pick window only gates which NEW games get selected -
+  // it must not also gate the stale-day refresh below, or an already-selected
+  // game whose reported start time shifts slightly after the fact (ESPN
+  // revising it post-game, e.g. for a playoff match) would silently stop
+  // being refreshed and never reach Final.
   const pool = knownTeams.filter(
-    (game) => dates.includes(easternDateFromIso(game.startTime)) && isCompetitiveEnoughForStreak(game)
+    (game) =>
+      dates.includes(easternDateFromIso(game.startTime)) &&
+      isWithinStreakTimeWindow(game.startTime) &&
+      isCompetitiveEnoughForStreak(game)
   );
   const staleRefresh = knownTeams.filter((game) => staleDates.includes(easternDateFromIso(game.startTime)));
 
