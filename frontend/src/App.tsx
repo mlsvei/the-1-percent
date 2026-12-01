@@ -3997,7 +3997,7 @@ export default function App() {
                               const isActiveGame = activePick?.gameId === game.id;
                               const hasStarted = new Date(game.startTime).getTime() <= nowMs;
                               const statusLower = game.status.toLowerCase();
-                              const isGraded = Boolean(game.winner) || statusLower.includes('final') || statusLower.includes('complete');
+                              const isGraded = Boolean(game.winner) || statusLower.includes('final') || statusLower.includes('complete') || statusLower === 'ft';
                               const statusLabel = isGraded ? 'FINAL' : hasStarted ? 'LIVE' : `${fmtDateEastern(game.startTime)} ET`;
                               const myPick = streakState?.history.find((pick) => pick.gameId === game.id);
                               const myPickClass = myPick?.status === 'WON' ? 'myPickCorrect' : myPick?.status === 'LOST' ? 'myPickWrong' : '';
