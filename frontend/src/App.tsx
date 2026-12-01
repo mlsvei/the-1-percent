@@ -4099,7 +4099,8 @@ export default function App() {
                                             'teamPickBtn readOnly ' +
                                             (isActiveGame && activePick?.pickedWinner === game.awayTeam
                                               ? 'selected'
-                                              : isGraded && game.winner === game.awayTeam
+                                              : isGraded &&
+                                                  (game.winner === game.awayTeam || (game.winner == null && underdogTeam === game.awayTeam))
                                                 ? 'gameWinner'
                                                 : '')
                                           }
@@ -4116,7 +4117,8 @@ export default function App() {
                                             'teamPickBtn readOnly ' +
                                             (isActiveGame && activePick?.pickedWinner === game.homeTeam
                                               ? 'selected'
-                                              : isGraded && game.winner === game.homeTeam
+                                              : isGraded &&
+                                                  (game.winner === game.homeTeam || (game.winner == null && underdogTeam === game.homeTeam))
                                                 ? 'gameWinner'
                                                 : '')
                                           }
