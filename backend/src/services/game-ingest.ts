@@ -3,6 +3,7 @@ import { pool, query } from '../db.js';
 import { ensureStreakSchema, generateAutoPropsForContest } from './streak.js';
 import {
   fetchCbbGamesByDate,
+  fetchCfbGamesByDate,
   fetchNbaGamesByDate,
   fetchNflCurrentWeekFromEspn,
   fetchNflSchedules,
@@ -10,6 +11,7 @@ import {
   fetchNhlGamesByDate,
   fetchSoccerGamesByDate,
   normalizeCbbGame,
+  normalizeCfbGame,
   normalizeNbaGame,
   normalizeNflSchedule,
   normalizeNhlGame,
@@ -356,7 +358,7 @@ function isWithinStreakTimeWindow(iso: string): boolean {
 // prohibitive favorite or a total longshot isn't an interesting pick.
 // Excludes a game once either side's moneyline reaches +500 (a longshot
 // that long) or -500 (a favorite that heavy). Applies in any sport whose
-// odds come from ESPN's scoreboard (NFL/NBA/NCAAM/soccer here - NHL is
+// odds come from ESPN's scoreboard (NFL/NBA/NCAAM/NCAAF/soccer here - NHL is
 // sourced elsewhere and carries no odds in this pipeline, so it's exempt
 // from this whole check rather than having every game excluded).
 const STREAK_MONEYLINE_LONGSHOT = 500;
@@ -364,11 +366,11 @@ const STREAK_MONEYLINE_HEAVY_FAVORITE = -500;
 
 // Backup signal alongside moneyline: a blowout's moneyline sometimes gets
 // pulled entirely ("OFF") while its point spread stays posted. Only
-// NFL/NBA/NCAAM carry a flat numeric spread in this feed (soccer's handicap
-// is a different shape and isn't checked here).
+// NFL/NBA/NCAAM/NCAAF carry a flat numeric spread in this feed (soccer's
+// handicap is a different shape and isn't checked here).
 const STREAK_MAX_POINT_SPREAD = 10;
 
-const STREAK_ODDS_COVERED_SPORTS = new Set<NormalizedGame['sport']>(['NFL', 'NBA', 'NCAAM', 'SOCCER']);
+const STREAK_ODDS_COVERED_SPORTS = new Set<NormalizedGame['sport']>(['NFL', 'NBA', 'NCAAM', 'NCAAF', 'SOCCER']);
 
 function isCompetitiveEnoughForStreak(game: NormalizedGame): boolean {
   if (!STREAK_ODDS_COVERED_SPORTS.has(game.sport)) return true;
@@ -793,6 +795,13 @@ async function syncStreakContest(contest: ContestRow): Promise<{ syncedGames: nu
       for (const game of games) all.push(normalizeCbbGame(game));
     } catch (error) {
       console.warn(`[game-ingest] Streak CBB fetch failed for ${date}:`, error);
+    }
+
+    try {
+      const games = await fetchCfbGamesByDate(date);
+      for (const game of games) all.push(normalizeCfbGame(game));
+    } catch (error) {
+      console.warn(`[game-ingest] Streak CFB fetch failed for ${date}:`, error);
     }
 
     try {

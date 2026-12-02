@@ -40,6 +40,19 @@ type CbbGameItem = {
   PointSpread?: number;
 } & AnyRecord;
 
+type CfbGameItem = {
+  GameID?: number;
+  HomeTeam?: string;
+  AwayTeam?: string;
+  DateTime?: string;
+  Status?: string;
+  HomeTeamScore?: number;
+  AwayTeamScore?: number;
+  HomeMoneyline?: number;
+  AwayMoneyline?: number;
+  PointSpread?: number;
+} & AnyRecord;
+
 type NhlGameItem = {
   GameID?: number;
   HomeTeam?: string;
@@ -509,6 +522,67 @@ async function fetchEspnCbbGamesByDate(date: string): Promise<CbbGameItem[]> {
   });
 }
 
+async function fetchEspnCfbGamesByDate(date: string): Promise<CfbGameItem[]> {
+  const yyyymmdd = date.replaceAll('-', '');
+  // groups=80 asks ESPN for all FBS games, not just the small "featured" slate
+  // its scoreboard shows by default.
+  const url = `https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=${yyyymmdd}&groups=80&limit=400`;
+
+  const response = await fetch(url);
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`ESPN CFB request failed: ${response.status} ${response.statusText} - ${text}`);
+  }
+
+  const body = asRecord((await response.json()) as unknown);
+  const events = Array.isArray(body.events) ? (body.events as AnyRecord[]) : [];
+
+  return events.map((event) => {
+    const competition = Array.isArray(event.competitions) ? asRecord(event.competitions[0]) : {};
+    const competitors = Array.isArray(competition.competitors) ? (competition.competitors as AnyRecord[]) : [];
+
+    const home = competitors.find((team) => String(team.homeAway ?? '').toLowerCase() === 'home') ?? {};
+    const away = competitors.find((team) => String(team.homeAway ?? '').toLowerCase() === 'away') ?? {};
+
+    // College team names are matched against bare school names (e.g. "Georgia"), so prefer
+    // ESPN's shortDisplayName/location over displayName, which includes the mascot
+    // ("Georgia Bulldogs") and would fail that match.
+    const homeName = pickString(asRecord(home.team).shortDisplayName, asRecord(home.team).location, asRecord(home.team).displayName) ?? 'Unknown Home';
+    const awayName = pickString(asRecord(away.team).shortDisplayName, asRecord(away.team).location, asRecord(away.team).displayName) ?? 'Unknown Away';
+
+    const homeScore = Number.isFinite(Number(home.score)) ? Number(home.score) : undefined;
+    const awayScore = Number.isFinite(Number(away.score)) ? Number(away.score) : undefined;
+
+    const statusObj = asRecord(competition.status);
+    const statusType = asRecord(statusObj.type);
+    const status = pickString(statusObj.type as string, statusType.detail, statusType.description, statusType.state) ?? 'Scheduled';
+
+    const moneylinePrices = extractMoneylinePrices(competition);
+
+    return {
+      GameID: Number(pickString(event.id, competition.id) ?? String(Date.now())),
+      HomeTeam: homeName,
+      AwayTeam: awayName,
+      DateTime: pickString(competition.date, event.date) ?? new Date(0).toISOString(),
+      Status: status,
+      HomeTeamScore: homeScore,
+      AwayTeamScore: awayScore,
+      HomeMoneyline: moneylinePrices?.home,
+      AwayMoneyline: moneylinePrices?.away,
+      PointSpread: extractPointSpread(competition)
+    } as CfbGameItem;
+  });
+}
+
+export async function fetchCfbGamesByDate(date: string): Promise<CfbGameItem[]> {
+  try {
+    return await fetchEspnCfbGamesByDate(date);
+  } catch (error) {
+    console.warn('[espn] CFB feed failed:', error);
+    return [];
+  }
+}
+
 export async function fetchNbaGamesByDate(date: string): Promise<NbaGameItem[]> {
   try {
     const espn = await fetchEspnNbaGamesByDate(date);
@@ -831,7 +905,7 @@ export async function fetchNhlGamesByDate(date: string): Promise<NhlGameItem[]> 
 
 export type NormalizedGame = {
   providerGameId: string;
-  sport: 'NFL' | 'NBA' | 'NCAAM' | 'NHL' | 'SOCCER';
+  sport: 'NFL' | 'NBA' | 'NCAAM' | 'NCAAF' | 'NHL' | 'SOCCER';
   homeTeam: string;
   awayTeam: string;
   startTime: string;
@@ -920,6 +994,11 @@ export function normalizeNbaGame(item: NbaGameItem): NormalizedGame {
 export function normalizeCbbGame(item: CbbGameItem): NormalizedGame {
   const normalized = normalizeCommonGame(asRecord(item));
   return { ...normalized, sport: 'NCAAM' };
+}
+
+export function normalizeCfbGame(item: CfbGameItem): NormalizedGame {
+  const normalized = normalizeCommonGame(asRecord(item));
+  return { ...normalized, sport: 'NCAAF' };
 }
 
 export function normalizeNhlGame(item: NhlGameItem): NormalizedGame {
