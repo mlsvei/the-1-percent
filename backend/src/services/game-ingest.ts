@@ -830,7 +830,14 @@ async function syncStreakContest(contest: ContestRow): Promise<{ syncedGames: nu
   const competitivePool = dateScopedCandidates.filter(isCompetitiveEnoughForStreak);
   const heavyFavoriteBonusPicks = selectHeavyFavoriteBonusGames(dateScopedCandidates, dates, contest.id);
   const pool = [...competitivePool, ...heavyFavoriteBonusPicks];
-  const staleRefresh = knownTeams.filter((game) => staleDates.includes(easternDateFromIso(game.startTime)));
+  // Covers today/tomorrow too, not just stale past days - a game that's
+  // already on the board but finishes (or simply goes live) naturally loses
+  // its odds data, which would otherwise make it fail isCompetitiveEnoughForStreak
+  // on every later cycle and silently drop out of refresh before ever
+  // reaching Final. Only ever updates an already-existing row (filtered to
+  // known ids below), never adds a new game.
+  const existingGameRefreshDates = [...dates, ...staleDates];
+  const staleRefresh = knownTeams.filter((game) => existingGameRefreshDates.includes(easternDateFromIso(game.startTime)));
 
   const existingIds = await getExistingStreakGameIds(contest.id);
 
