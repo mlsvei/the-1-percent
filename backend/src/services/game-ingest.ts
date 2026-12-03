@@ -4,18 +4,22 @@ import { ensureStreakSchema, generateAutoPropsForContest } from './streak.js';
 import {
   fetchCbbGamesByDate,
   fetchCfbGamesByDate,
+  fetchMlbGamesByDate,
   fetchNbaGamesByDate,
   fetchNflCurrentWeekFromEspn,
   fetchNflSchedules,
   fetchNflWeekFromEspn,
   fetchNhlGamesByDate,
   fetchSoccerGamesByDate,
+  fetchWnbaGamesByDate,
   normalizeCbbGame,
   normalizeCfbGame,
+  normalizeMlbGame,
   normalizeNbaGame,
   normalizeNflSchedule,
   normalizeNhlGame,
   normalizeSoccerGame,
+  normalizeWnbaGame,
   type NormalizedGame
 } from '../integrations/sportsdataio.js';
 
@@ -370,7 +374,7 @@ const STREAK_MONEYLINE_HEAVY_FAVORITE = -500;
 // handicap is a different shape and isn't checked here).
 const STREAK_MAX_POINT_SPREAD = 10;
 
-const STREAK_ODDS_COVERED_SPORTS = new Set<NormalizedGame['sport']>(['NFL', 'NBA', 'NCAAM', 'NCAAF', 'SOCCER']);
+const STREAK_ODDS_COVERED_SPORTS = new Set<NormalizedGame['sport']>(['NFL', 'NBA', 'WNBA', 'MLB', 'NCAAM', 'NCAAF', 'SOCCER']);
 
 function isCompetitiveEnoughForStreak(game: NormalizedGame): boolean {
   if (!STREAK_ODDS_COVERED_SPORTS.has(game.sport)) return true;
@@ -821,6 +825,20 @@ async function syncStreakContest(contest: ContestRow): Promise<{ syncedGames: nu
       for (const game of games) all.push(normalizeCfbGame(game));
     } catch (error) {
       console.warn(`[game-ingest] Streak CFB fetch failed for ${date}:`, error);
+    }
+
+    try {
+      const games = await fetchWnbaGamesByDate(date);
+      for (const game of games) all.push(normalizeWnbaGame(game));
+    } catch (error) {
+      console.warn(`[game-ingest] Streak WNBA fetch failed for ${date}:`, error);
+    }
+
+    try {
+      const games = await fetchMlbGamesByDate(date);
+      for (const game of games) all.push(normalizeMlbGame(game));
+    } catch (error) {
+      console.warn(`[game-ingest] Streak MLB fetch failed for ${date}:`, error);
     }
 
     try {

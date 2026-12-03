@@ -28,6 +28,34 @@ type NbaGameItem = {
   IsFeatured?: boolean;
 } & AnyRecord;
 
+type WnbaGameItem = {
+  GameID?: number;
+  HomeTeam?: string;
+  AwayTeam?: string;
+  DateTime?: string;
+  Status?: string;
+  HomeTeamScore?: number;
+  AwayTeamScore?: number;
+  HomeMoneyline?: number;
+  AwayMoneyline?: number;
+  PointSpread?: number;
+  IsFeatured?: boolean;
+} & AnyRecord;
+
+type MlbGameItem = {
+  GameID?: number;
+  HomeTeam?: string;
+  AwayTeam?: string;
+  DateTime?: string;
+  Status?: string;
+  HomeTeamScore?: number;
+  AwayTeamScore?: number;
+  HomeMoneyline?: number;
+  AwayMoneyline?: number;
+  PointSpread?: number;
+  IsFeatured?: boolean;
+} & AnyRecord;
+
 type CbbGameItem = {
   GameID?: number;
   HomeTeam?: string;
@@ -473,6 +501,126 @@ async function fetchEspnNbaGamesByDate(date: string): Promise<NbaGameItem[]> {
       IsFeatured: extractIsFeatured(competition)
     } as NbaGameItem;
   });
+}
+
+async function fetchEspnWnbaGamesByDate(date: string): Promise<WnbaGameItem[]> {
+  const yyyymmdd = date.replaceAll('-', '');
+  const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard?dates=${yyyymmdd}`;
+
+  const response = await fetch(url);
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`ESPN WNBA request failed: ${response.status} ${response.statusText} - ${text}`);
+  }
+
+  const body = asRecord((await response.json()) as unknown);
+  const events = Array.isArray(body.events) ? (body.events as AnyRecord[]) : [];
+
+  return events.map((event) => {
+    const competition = Array.isArray(event.competitions) ? asRecord(event.competitions[0]) : {};
+    const competitors = Array.isArray(competition.competitors) ? (competition.competitors as AnyRecord[]) : [];
+
+    const home = competitors.find((team) => String(team.homeAway ?? '').toLowerCase() === 'home') ?? {};
+    const away = competitors.find((team) => String(team.homeAway ?? '').toLowerCase() === 'away') ?? {};
+
+    // Stored internally by abbreviation (e.g. "CHI"), not full team name, so
+    // this must match that convention or upserts will fail to find the
+    // existing row.
+    const homeName = pickString(asRecord(home.team).abbreviation, asRecord(home.team).displayName, home.displayName) ?? 'Unknown Home';
+    const awayName = pickString(asRecord(away.team).abbreviation, asRecord(away.team).displayName, away.displayName) ?? 'Unknown Away';
+
+    const homeScore = Number.isFinite(Number(home.score)) ? Number(home.score) : undefined;
+    const awayScore = Number.isFinite(Number(away.score)) ? Number(away.score) : undefined;
+
+    const statusObj = asRecord(competition.status);
+    const statusType = asRecord(statusObj.type);
+    const status = pickString(statusObj.type as string, statusType.detail, statusType.description, statusType.state) ?? 'Scheduled';
+
+    const moneylinePrices = extractMoneylinePrices(competition);
+
+    return {
+      id: pickString(event.id, competition.id) ?? `${awayName}-${homeName}-${date}`,
+      HomeTeam: homeName,
+      AwayTeam: awayName,
+      DateTime: pickString(competition.date, event.date) ?? new Date(0).toISOString(),
+      Status: status,
+      HomeTeamScore: homeScore,
+      AwayTeamScore: awayScore,
+      HomeMoneyline: moneylinePrices?.home,
+      AwayMoneyline: moneylinePrices?.away,
+      PointSpread: extractPointSpread(competition),
+      IsFeatured: extractIsFeatured(competition)
+    } as WnbaGameItem;
+  });
+}
+
+export async function fetchWnbaGamesByDate(date: string): Promise<WnbaGameItem[]> {
+  try {
+    return await fetchEspnWnbaGamesByDate(date);
+  } catch (error) {
+    console.warn('[espn] WNBA feed failed:', error);
+    return [];
+  }
+}
+
+async function fetchEspnMlbGamesByDate(date: string): Promise<MlbGameItem[]> {
+  const yyyymmdd = date.replaceAll('-', '');
+  const url = `https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard?dates=${yyyymmdd}`;
+
+  const response = await fetch(url);
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`ESPN MLB request failed: ${response.status} ${response.statusText} - ${text}`);
+  }
+
+  const body = asRecord((await response.json()) as unknown);
+  const events = Array.isArray(body.events) ? (body.events as AnyRecord[]) : [];
+
+  return events.map((event) => {
+    const competition = Array.isArray(event.competitions) ? asRecord(event.competitions[0]) : {};
+    const competitors = Array.isArray(competition.competitors) ? (competition.competitors as AnyRecord[]) : [];
+
+    const home = competitors.find((team) => String(team.homeAway ?? '').toLowerCase() === 'home') ?? {};
+    const away = competitors.find((team) => String(team.homeAway ?? '').toLowerCase() === 'away') ?? {};
+
+    // Stored internally by abbreviation (e.g. "NYY"), not full team name, so
+    // this must match that convention or upserts will fail to find the
+    // existing row.
+    const homeName = pickString(asRecord(home.team).abbreviation, asRecord(home.team).displayName, home.displayName) ?? 'Unknown Home';
+    const awayName = pickString(asRecord(away.team).abbreviation, asRecord(away.team).displayName, away.displayName) ?? 'Unknown Away';
+
+    const homeScore = Number.isFinite(Number(home.score)) ? Number(home.score) : undefined;
+    const awayScore = Number.isFinite(Number(away.score)) ? Number(away.score) : undefined;
+
+    const statusObj = asRecord(competition.status);
+    const statusType = asRecord(statusObj.type);
+    const status = pickString(statusObj.type as string, statusType.detail, statusType.description, statusType.state) ?? 'Scheduled';
+
+    const moneylinePrices = extractMoneylinePrices(competition);
+
+    return {
+      id: pickString(event.id, competition.id) ?? `${awayName}-${homeName}-${date}`,
+      HomeTeam: homeName,
+      AwayTeam: awayName,
+      DateTime: pickString(competition.date, event.date) ?? new Date(0).toISOString(),
+      Status: status,
+      HomeTeamScore: homeScore,
+      AwayTeamScore: awayScore,
+      HomeMoneyline: moneylinePrices?.home,
+      AwayMoneyline: moneylinePrices?.away,
+      PointSpread: extractPointSpread(competition),
+      IsFeatured: extractIsFeatured(competition)
+    } as MlbGameItem;
+  });
+}
+
+export async function fetchMlbGamesByDate(date: string): Promise<MlbGameItem[]> {
+  try {
+    return await fetchEspnMlbGamesByDate(date);
+  } catch (error) {
+    console.warn('[espn] MLB feed failed:', error);
+    return [];
+  }
 }
 
 async function fetchEspnCbbGamesByDate(date: string): Promise<CbbGameItem[]> {
@@ -945,7 +1093,7 @@ export async function fetchNhlGamesByDate(date: string): Promise<NhlGameItem[]> 
 
 export type NormalizedGame = {
   providerGameId: string;
-  sport: 'NFL' | 'NBA' | 'NCAAM' | 'NCAAF' | 'NHL' | 'SOCCER';
+  sport: 'NFL' | 'NBA' | 'WNBA' | 'MLB' | 'NCAAM' | 'NCAAF' | 'NHL' | 'SOCCER';
   homeTeam: string;
   awayTeam: string;
   startTime: string;
@@ -1033,6 +1181,16 @@ export function normalizeNbaGame(item: NbaGameItem): NormalizedGame {
     winner = canonicalizeNbaTeamName(winner);
   }
   return { ...normalized, sport: 'NBA', homeTeam, awayTeam, winner };
+}
+
+export function normalizeWnbaGame(item: WnbaGameItem): NormalizedGame {
+  const normalized = normalizeCommonGame(asRecord(item));
+  return { ...normalized, sport: 'WNBA' };
+}
+
+export function normalizeMlbGame(item: MlbGameItem): NormalizedGame {
+  const normalized = normalizeCommonGame(asRecord(item));
+  return { ...normalized, sport: 'MLB' };
 }
 
 export function normalizeCbbGame(item: CbbGameItem): NormalizedGame {
