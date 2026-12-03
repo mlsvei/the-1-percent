@@ -82,6 +82,7 @@ export function resolveEspnGameId(providerGameId: string, sport: NormalizedGame[
 export const ESPN_PROP_LEAGUE_PATH: Partial<Record<NormalizedGame['sport'], string>> = {
   NFL: 'football/nfl',
   NBA: 'basketball/nba',
+  WNBA: 'basketball/wnba',
   NCAAM: 'basketball/mens-college-basketball',
   SOCCER: 'soccer/uefa.champions'
 };
@@ -399,16 +400,16 @@ async function generateAutoPropForGame(game: AutoPropGame): Promise<void> {
     return;
   }
 
-  // NBA / NCAAM
+  // NBA / WNBA / NCAAM - all share the same basketball leaders shape
   const pick = NBA_STAT_CATEGORIES[stableHash(`${game.id}|stat`) % NBA_STAT_CATEGORIES.length];
   const leader = findTopLeader(summary, pick.leaderName);
   if (!leader || leader.value <= 0) return;
   await insertPlayerStatProp(game, leader.playerName, pick.label, pick.statKey, null, roundDownToHalf(leader.value));
 }
 
-// Only NFL/NBA/NCAAM have a prop-generation path (see generateAutoPropForGame)
-// - soccer/NHL/NCAAF/MLB/WNBA games are always plain game-winner picks.
-const STREAK_AUTO_PROP_SPORTS = new Set<NormalizedGame['sport']>(['NFL', 'NBA', 'NCAAM']);
+// Only these sports have a prop-generation path (see generateAutoPropForGame)
+// - soccer/NHL/NCAAF/MLB games are always plain game-winner picks.
+const STREAK_AUTO_PROP_SPORTS = new Set<NormalizedGame['sport']>(['NFL', 'NBA', 'WNBA', 'NCAAM']);
 
 // Target share of EACH DAY'S full slate (every sport combined) that should
 // be props rather than plain game-winner picks.
