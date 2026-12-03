@@ -468,7 +468,7 @@ contestsRouter.get('/contests/:contestId/leaderboard', requireUser, async (req, 
        from entries e
        join users u on u.id = e.user_id
        left join (
-         select entry_id, count(*) as wins from streak_picks where status = 'WON' group by entry_id
+         select entry_id, count(*)::int as wins from streak_picks where status = 'WON' group by entry_id
        ) w on w.entry_id = e.id
        where e.contest_id = $1
        order by e.best_streak desc, e.current_streak desc, e.submitted_at asc nulls last`,

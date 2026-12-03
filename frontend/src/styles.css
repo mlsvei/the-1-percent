@@ -521,7 +521,7 @@ td {
 
   .leaderboardScrollWrap .leaderboardHeader,
   .leaderboardScrollWrap .leaderboardList {
-    min-width: 520px;
+    min-width: 680px;
   }
 
   .leaderboardList .leaderboardRow {
@@ -558,7 +558,18 @@ td {
     font-size: 0.76rem;
   }
 
+  .leaderboardStreakPct,
+  .leaderboardWinsPct {
+    min-width: 0;
+    font-size: 0.76rem;
+  }
+
   .leaderboardSortBtn {
+    min-width: 0;
+    font-size: inherit;
+  }
+
+  .leaderboardPctHeader {
     min-width: 0;
     font-size: inherit;
   }
@@ -1116,6 +1127,19 @@ td {
   text-align: right;
   color: var(--ink);
   font-weight: 800;
+}
+
+.leaderboardStreakPct,
+.leaderboardWinsPct {
+  min-width: 56px;
+  text-align: right;
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+
+.leaderboardPctHeader {
+  min-width: 56px;
+  text-align: right;
 }
 
 .leaderboardTopOneToggle {

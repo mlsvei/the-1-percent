@@ -44,7 +44,10 @@ import {
   rankForUserByPoints,
   percentileFromRank,
   isTopOnePercentEntry,
-  isTopOnePercentStreakEntry
+  isTopOnePercentStreakEntry,
+  isTopOnePercentWinsEntry,
+  streakPercentile,
+  winsPercentile
 } from './lib/ranking';
 
 type PickDraft = Record<string, { pickedWinner: string; confidencePoints: string }>;
@@ -3024,23 +3027,36 @@ export default function App() {
                           <span className="leaderboardHeaderMeta">
                             <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('current')}>Current{sortArrow('current')}</button>
                             <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('best')}>Longest{sortArrow('best')}</button>
+                            <span className="leaderboardPctHeader">Longest %</span>
                             <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('wins')}>Wins{sortArrow('wins')}</button>
+                            <span className="leaderboardPctHeader">Wins %</span>
                           </span>
                         </div>
                         <ol className="list leaderboardList">
                         {sortedRows.map((row, index) => {
-                          const isTopOne = isTopOnePercentStreakEntry(rows, row);
+                          const isTopOneStreak = isTopOnePercentStreakEntry(rows, row);
+                          const isTopOneWins = isTopOnePercentWinsEntry(rows, row);
+                          const longestPercentile = streakPercentile(rows, row);
+                          const winPercentile = winsPercentile(rows, row);
                           return (
                           <li key={`${contest.id}-${row.userId}`} className="leaderboardRow">
                             <span className="leaderboardRank">{index + 1}</span>
                             <div className="leaderboardEntryBody">
                               <div className="leaderboardNameCell">
                                 <button type="button" className="contestNameLink" onClick={() => onLeaderboardNameClick(contest.id, row.userId)}>{leaderboardDisplayName(row)}</button>
-                                {isTopOne ? (
+                                {isTopOneStreak ? (
                                   <img
                                     src="/logo-the-1-percent.png"
                                     alt="Top 1%"
-                                    title="Top 1% finish"
+                                    title="Top 1% - Longest Streak"
+                                    className="leaderboardTopOneLogo"
+                                  />
+                                ) : null}
+                                {isTopOneWins ? (
+                                  <img
+                                    src="/logo-the-1-percent.png"
+                                    alt="Top 1%"
+                                    title="Top 1% - Wins"
                                     className="leaderboardTopOneLogo"
                                   />
                                 ) : null}
@@ -3049,7 +3065,9 @@ export default function App() {
                               <div className="leaderboardMeta">
                                 <span className="leaderboardPercentile">{row.currentStreak ?? 0}</span>
                                 <span className="leaderboardPoints">{row.bestStreak ?? 0}</span>
+                                <span className="leaderboardStreakPct">{longestPercentile.toFixed(1)}%</span>
                                 <span className="leaderboardWins">{row.wins ?? 0}</span>
+                                <span className="leaderboardWinsPct">{winPercentile.toFixed(1)}%</span>
                               </div>
                             </div>
                           </li>
