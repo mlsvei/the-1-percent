@@ -293,8 +293,8 @@ export async function gradeOpenStreakProps(contestId: string): Promise<void> {
   }
 }
 
-// Stable, deterministic ~50/50 split that never changes for a given game id -
-// no extra bookkeeping needed to remember which games already got a prop vs
+// Stable, deterministic split that never changes for a given game id - no
+// extra bookkeeping needed to remember which games already got a prop vs
 // stayed a plain game-winner pick.
 function stableHash(input: string): number {
   let hash = 0;
@@ -304,8 +304,11 @@ function stableHash(input: string): number {
   return hash;
 }
 
-function shouldGetProp(gameId: string): boolean {
-  return stableHash(gameId) % 2 === 0;
+// Eastern calendar day a game's start time falls on - local copy of the same
+// logic game-ingest.ts uses, kept here so this module doesn't need to import
+// from it just for this one helper.
+function easternDateKey(iso: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(iso));
 }
 
 const NBA_STAT_CATEGORIES = [
@@ -342,6 +345,7 @@ type AutoPropGame = {
   homeTeam: string;
   awayTeam: string;
   week: number | null;
+  startTime: string;
 };
 
 async function insertFirstTdProp(game: AutoPropGame): Promise<void> {
@@ -402,21 +406,49 @@ async function generateAutoPropForGame(game: AutoPropGame): Promise<void> {
   await insertPlayerStatProp(game, leader.playerName, pick.label, pick.statKey, null, roundDownToHalf(leader.value));
 }
 
-// Automatically fills roughly half of a contest's current NFL/NBA/NCAAM slate
-// with a prop instead of a plain game-winner pick - no admin action needed.
-// Soccer/NHL games are left as game-winner picks only (see resolveEspnGameId).
+// Only NFL/NBA/NCAAM have a prop-generation path (see generateAutoPropForGame)
+// - soccer/NHL/NCAAF/MLB/WNBA games are always plain game-winner picks.
+const STREAK_AUTO_PROP_SPORTS = new Set<NormalizedGame['sport']>(['NFL', 'NBA', 'NCAAM']);
+
+// Target share of EACH DAY'S full slate (every sport combined) that should
+// be props rather than plain game-winner picks.
+const STREAK_PROP_SHARE_OF_DAY = 0.25;
+
+// Fills in props toward ~25% of each day's full slate - no admin action
+// needed. Computed per calendar day (not per contest overall) so the mix
+// stays right even as the eligible-sport share of a given day varies, and
+// only ever adds props to reach that day's target, never removes one a
+// prior cycle already assigned (so a game's pick type never flips once set).
 export async function generateAutoPropsForContest(contestId: string): Promise<void> {
-  const candidates = await query<AutoPropGame & { hasProp: boolean }>(
+  const allGames = await query<AutoPropGame & { hasProp: boolean }>(
     `select g.id, g.provider_game_id as "providerGameId", g.sport, g.home_team as "homeTeam", g.away_team as "awayTeam", g.week,
+            g.start_time as "startTime",
             exists(select 1 from streak_props sp where sp.game_id = g.id) as "hasProp"
        from games g
-      where g.contest_id = $1 and g.sport in ('NFL','NBA','NCAAM')`,
+      where g.contest_id = $1`,
     [contestId]
   );
 
-  for (const game of candidates.rows) {
-    if (game.hasProp) continue;
-    if (!shouldGetProp(game.id)) continue;
-    await generateAutoPropForGame(game);
+  const byDay = new Map<string, Array<AutoPropGame & { hasProp: boolean }>>();
+  for (const game of allGames.rows) {
+    const day = easternDateKey(game.startTime);
+    const list = byDay.get(day) ?? [];
+    list.push(game);
+    byDay.set(day, list);
+  }
+
+  for (const dayGames of byDay.values()) {
+    const targetPropCount = Math.round(dayGames.length * STREAK_PROP_SHARE_OF_DAY);
+    const existingPropCount = dayGames.filter((game) => game.hasProp).length;
+    if (existingPropCount >= targetPropCount) continue;
+
+    const eligible = dayGames.filter((game) => !game.hasProp && STREAK_AUTO_PROP_SPORTS.has(game.sport));
+    if (eligible.length === 0) continue;
+
+    const needed = targetPropCount - existingPropCount;
+    const ranked = [...eligible].sort((a, b) => stableHash(a.id) - stableHash(b.id));
+    for (const game of ranked.slice(0, needed)) {
+      await generateAutoPropForGame(game);
+    }
   }
 }
