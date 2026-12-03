@@ -734,6 +734,25 @@ async function getExistingStreakGameIds(contestId: string): Promise<Set<string>>
 // Caps each day's slate at STREAK_MAX_PER_SPORT_PER_DAY per sport and
 // STREAK_MAX_GAMES_PER_DAY overall, splitting the daily budget evenly across
 // whichever sports actually have games that day.
+// Prioritizes marquee games (a ranked team, or national-network coverage -
+// see extractIsFeatured) when a sport has more games on a day than the cap
+// allows: every featured game makes the cut first, and only the remaining
+// slots get filled by evenly spaced non-featured games. Falls back to plain
+// even downsampling once there are too many featured games to all fit.
+function selectStreakGamesForSport(sportGames: NormalizedGame[], max: number): NormalizedGame[] {
+  if (sportGames.length <= max) return sportGames;
+
+  const featured = sportGames.filter((game) => game.isFeatured);
+  const rest = sportGames.filter((game) => !game.isFeatured);
+
+  if (featured.length >= max) {
+    return downsampleEvenly(featured, max);
+  }
+
+  const filler = downsampleEvenly(rest, max - featured.length);
+  return [...featured, ...filler].sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+}
+
 function selectStreakSlate(games: NormalizedGame[], dates: string[]): NormalizedGame[] {
   const selected: NormalizedGame[] = [];
   for (const date of dates) {
@@ -748,7 +767,7 @@ function selectStreakSlate(games: NormalizedGame[], dates: string[]): Normalized
     const perSportCap = Math.min(STREAK_MAX_PER_SPORT_PER_DAY, Math.floor(STREAK_MAX_GAMES_PER_DAY / bySport.size));
     for (const sportGames of bySport.values()) {
       sportGames.sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
-      selected.push(...downsampleEvenly(sportGames, perSportCap));
+      selected.push(...selectStreakGamesForSport(sportGames, perSportCap));
     }
   }
   return selected;

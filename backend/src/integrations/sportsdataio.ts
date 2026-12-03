@@ -25,6 +25,7 @@ type NbaGameItem = {
   HomeMoneyline?: number;
   AwayMoneyline?: number;
   PointSpread?: number;
+  IsFeatured?: boolean;
 } & AnyRecord;
 
 type CbbGameItem = {
@@ -38,6 +39,7 @@ type CbbGameItem = {
   HomeMoneyline?: number;
   AwayMoneyline?: number;
   PointSpread?: number;
+  IsFeatured?: boolean;
 } & AnyRecord;
 
 type CfbGameItem = {
@@ -51,6 +53,7 @@ type CfbGameItem = {
   HomeMoneyline?: number;
   AwayMoneyline?: number;
   PointSpread?: number;
+  IsFeatured?: boolean;
 } & AnyRecord;
 
 type NhlGameItem = {
@@ -80,6 +83,7 @@ type SoccerGameItem = {
   FavoriteTeam?: string;
   HomeMoneyline?: number;
   AwayMoneyline?: number;
+  IsFeatured?: boolean;
 } & AnyRecord;
 
 type EspnSoccerGameItem = SoccerGameItem;
@@ -377,6 +381,7 @@ function normalizeEspnNflEvent(event: EspnEvent, week: number): NormalizedGame |
     homeMoneyline: moneylinePrices?.home ?? null,
     awayMoneyline: moneylinePrices?.away ?? null,
     pointSpread: extractPointSpread(competition) ?? null,
+    isFeatured: extractIsFeatured(competition),
     winner,
     week
   };
@@ -464,7 +469,8 @@ async function fetchEspnNbaGamesByDate(date: string): Promise<NbaGameItem[]> {
       AwayTeamScore: awayScore,
       HomeMoneyline: moneylinePrices?.home,
       AwayMoneyline: moneylinePrices?.away,
-      PointSpread: extractPointSpread(competition)
+      PointSpread: extractPointSpread(competition),
+      IsFeatured: extractIsFeatured(competition)
     } as NbaGameItem;
   });
 }
@@ -517,7 +523,8 @@ async function fetchEspnCbbGamesByDate(date: string): Promise<CbbGameItem[]> {
       AwayTeamScore: awayScore,
       HomeMoneyline: moneylinePrices?.home,
       AwayMoneyline: moneylinePrices?.away,
-      PointSpread: extractPointSpread(competition)
+      PointSpread: extractPointSpread(competition),
+      IsFeatured: extractIsFeatured(competition)
     } as CbbGameItem;
   });
 }
@@ -569,7 +576,8 @@ async function fetchEspnCfbGamesByDate(date: string): Promise<CfbGameItem[]> {
       AwayTeamScore: awayScore,
       HomeMoneyline: moneylinePrices?.home,
       AwayMoneyline: moneylinePrices?.away,
-      PointSpread: extractPointSpread(competition)
+      PointSpread: extractPointSpread(competition),
+      IsFeatured: extractIsFeatured(competition)
     } as CfbGameItem;
   });
 }
@@ -640,6 +648,37 @@ function extractPointSpread(competition: AnyRecord): number | undefined {
   const odds = Array.isArray(competition.odds) ? (competition.odds as AnyRecord[]) : [];
   const spread = Number(odds[0]?.spread);
   return Number.isFinite(spread) ? Math.abs(spread) : undefined;
+}
+
+// Major national TV/streaming networks - as opposed to ESPN+ (ESPN's
+// long-tail streaming-only tier for lower-profile games) or a conference's
+// own in-house network (ACCN, SECN, Big Ten Network, MEAC Network, Summit
+// League Network, Patriot League TV, etc.), which don't indicate a marquee
+// game.
+const STREAK_MAJOR_BROADCAST_NETWORKS = new Set([
+  'espn', 'espn2', 'abc', 'fox', 'fs1', 'fs2', 'cbs', 'cbssn', 'nbc', 'tnt', 'trutv',
+  'peacock', 'paramount+', 'prime video', 'amazon prime video'
+]);
+
+// A "marquee" matchup, used to prioritize the Streak slate when a sport has
+// far more games on a given day than the per-sport cap: either side is a
+// ranked team (ESPN's AP-poll-style curatedRank, college sports only - pro
+// leagues report 99/"unranked" for every team, so this never fires there),
+// or the game is carried on a major national network rather than ESPN+ or a
+// conference's own channel.
+function extractIsFeatured(competition: AnyRecord): boolean {
+  const competitors = Array.isArray(competition.competitors) ? (competition.competitors as AnyRecord[]) : [];
+  const hasRankedTeam = competitors.some((c) => {
+    const rank = Number(asRecord(c.curatedRank).current);
+    return Number.isFinite(rank) && rank >= 1 && rank <= 25;
+  });
+  if (hasRankedTeam) return true;
+
+  const broadcasts = Array.isArray(competition.broadcasts) ? (competition.broadcasts as AnyRecord[]) : [];
+  return broadcasts.some((b) => {
+    const names = Array.isArray(b.names) ? (b.names as unknown[]) : [];
+    return names.some((name) => STREAK_MAJOR_BROADCAST_NETWORKS.has(String(name).trim().toLowerCase()));
+  });
 }
 
 // DraftKings moneyline odds (via ESPN's scoreboard, already fetched - no
@@ -715,7 +754,8 @@ async function fetchEspnSoccerGamesByDate(date: string, leaguePath: string): Pro
       WinningTeam: winner,
       FavoriteTeam: extractSoccerFavorite(competition, homeName, awayName),
       HomeMoneyline: moneylinePrices?.home,
-      AwayMoneyline: moneylinePrices?.away
+      AwayMoneyline: moneylinePrices?.away,
+      IsFeatured: extractIsFeatured(competition)
     } as EspnSoccerGameItem;
   });
 }
@@ -918,6 +958,7 @@ export type NormalizedGame = {
   homeMoneyline?: number | null;
   awayMoneyline?: number | null;
   pointSpread?: number | null;
+  isFeatured?: boolean;
 };
 
 function normalizeCommonGame(item: AnyRecord): {
@@ -933,6 +974,7 @@ function normalizeCommonGame(item: AnyRecord): {
   homeMoneyline: number | null;
   awayMoneyline: number | null;
   pointSpread: number | null;
+  isFeatured: boolean;
 } {
   const { homeTeam, awayTeam } = extractTeams(item);
   const { homeScore, awayScore } = extractScores(item);
@@ -950,6 +992,7 @@ function normalizeCommonGame(item: AnyRecord): {
   const homeMoneyline = pickNumber(item.HomeMoneyline) ?? null;
   const awayMoneyline = pickNumber(item.AwayMoneyline) ?? null;
   const pointSpread = pickNumber(item.PointSpread) ?? null;
+  const isFeatured = item.IsFeatured === true;
 
   return {
     providerGameId,
@@ -963,7 +1006,8 @@ function normalizeCommonGame(item: AnyRecord): {
     week: null,
     homeMoneyline,
     awayMoneyline,
-    pointSpread
+    pointSpread,
+    isFeatured
   };
 }
 
