@@ -2536,6 +2536,12 @@ td {
   font-size: 0.78rem;
 }
 
+.streakGradingNote {
+  margin: 0 0 14px;
+  font-size: 0.82rem;
+  font-style: italic;
+}
+
 .adminStatusCard {
   margin-bottom: 14px;
 }

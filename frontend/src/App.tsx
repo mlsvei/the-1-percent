@@ -4026,6 +4026,9 @@ export default function App() {
 
                   {!isGamesLoading && isStreakContest ? (
                     <section className="streakBoard">
+                      <p className="muted streakGradingNote">
+                        Once a game goes final, please allow a maximum of five minutes for the game to be graded. Thank you for your patience.
+                      </p>
                       {isStreakLoading ? <p className="muted">Loading your streak...</p> : null}
 
                       {!isStreakLoading && streakState?.activePick ? (
