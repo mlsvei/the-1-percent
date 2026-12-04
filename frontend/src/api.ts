@@ -596,6 +596,14 @@ export const api = {
     );
   },
 
+  async deleteEntryTiebreaker(userId: string, contestId: string, entryId: string, week = 0) {
+    return request<Record<string, never>>(
+      `/contests/${contestId}/entries/${entryId}/tiebreaker?week=${week}`,
+      { method: 'DELETE' },
+      userId
+    );
+  },
+
   async setContestStatus(userId: string, contestId: string, status: 'DRAFT' | 'OPEN') {
     return request<{ id: string; status: string }>(
       '/contests/' + contestId + '/status',

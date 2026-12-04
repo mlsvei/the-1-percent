@@ -1484,7 +1484,30 @@ export default function App() {
     if (!selectedContestId || isViewingContestParticipantEntry) return;
 
     const trimmed = tiebreakerGuess.trim();
-    if (!trimmed || trimmed === tiebreakerSavedRef.current) return;
+    if (trimmed === tiebreakerSavedRef.current) return;
+
+    const week = isNflPickemContest ? (activeWeek ?? 0) : 0;
+
+    if (!trimmed) {
+      if (!tiebreakerSavedRef.current) return;
+
+      const timer = window.setTimeout(() => {
+        void (async () => {
+          try {
+            const { entry } = await ensureContestEntry(selectedContestId);
+            await api.deleteEntryTiebreaker(authToken, selectedContestId, entry.id, week);
+            tiebreakerSavedRef.current = '';
+            const entryData = await api.entriesMe(authToken);
+            setEntries(entryData.entries);
+            setStatus('Tiebreaker cleared.');
+          } catch (err) {
+            handleAppError(err);
+          }
+        })();
+      }, 700);
+
+      return () => window.clearTimeout(timer);
+    }
 
     const numericGuess = Number(trimmed);
     if (!Number.isInteger(numericGuess) || numericGuess < 0) return;
@@ -1494,7 +1517,7 @@ export default function App() {
         try {
           const { entry } = await ensureContestEntry(selectedContestId);
           await api.saveEntryTiebreaker(authToken, selectedContestId, entry.id, {
-            week: isNflPickemContest ? (activeWeek ?? 0) : 0,
+            week,
             prompt: tiebreakerPrompt,
             answer: trimmed,
             numericGuess

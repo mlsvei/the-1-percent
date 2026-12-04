@@ -434,6 +434,24 @@ entriesRouter.post('/contests/:contestId/entries/:entryId/tiebreaker', requireUs
   res.status(201).json({ entryId: req.params.entryId, tiebreaker: parsed.data });
 });
 
+entriesRouter.delete('/contests/:contestId/entries/:entryId/tiebreaker', requireUser, async (req: AuthenticatedRequest, res) => {
+  const ownerCheck = await query<{ id: string }>(
+    'select id from entries where id = $1 and contest_id = $2 and user_id = $3',
+    [req.params.entryId, req.params.contestId, req.userId]
+  );
+  if (!ownerCheck.rows[0]) {
+    res.status(404).json({ error: 'Entry not found for current user' });
+    return;
+  }
+
+  const week = Number(req.query.week ?? 0) || 0;
+
+  await ensureEntryTiebreakersTable();
+  await query('delete from entry_tiebreakers where entry_id = $1 and week = $2', [req.params.entryId, week]);
+
+  res.status(204).end();
+});
+
 entriesRouter.get('/contests/:contestId/entries/:entryId', requireUser, async (req: AuthenticatedRequest, res) => {
   const result = await query(
     `select id, contest_id as "contestId", user_id as "userId", submitted_at as "submittedAt", total_points as "totalPoints"
