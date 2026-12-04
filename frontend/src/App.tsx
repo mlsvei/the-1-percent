@@ -2697,57 +2697,69 @@ export default function App() {
                     <>
                       {(() => {
                         const contestRowsForPercentile = selectedGroupContestId ? (contestLeaderboards[selectedGroupContestId] ?? []) : [];
+                        const ownGroupIndex = leaderboardRows.findIndex((row) => row.userId === userId);
+                        const ownGroupRow = ownGroupIndex >= 0 ? leaderboardRows[ownGroupIndex] : null;
+                        const renderGroupRow = (row: (typeof leaderboardRows)[number], index: number, isYou: boolean) => {
+                          const rank = rankFromPoints(leaderboardRows, index);
+                          const overallIndex = contestRowsForPercentile.findIndex(
+                            (contestRow) => contestRow.userId.trim().toLowerCase() === row.userId.trim().toLowerCase()
+                          );
+                          const overallRank = rankForUserByPoints(contestRowsForPercentile, row.userId);
+                          const percentile = overallRank ? percentileFromRank(contestRowsForPercentile.length, overallRank) : 0;
+                          const overallRow = overallIndex >= 0 ? contestRowsForPercentile[overallIndex] : null;
+                          const isTopOne = overallRow ? isTopOnePercentEntry(contestRowsForPercentile, overallRow) : false;
+                          return (
+                            <li key={`${row.userId}${isYou ? '-you' : ''}`} className={'leaderboardRow' + (isYou ? ' isYourEntry' : '')}>
+                              <span className="leaderboardRank">{rank}</span>
+                              <div className="leaderboardEntryBody">
+                                <div className="leaderboardNameCell">
+                                  <button
+                                    type="button"
+                                    className="contestNameLink"
+                                    onClick={() => {
+                                      if (!selectedGroupContestId) return;
+                                      onLeaderboardNameClick(selectedGroupContestId, row.userId);
+                                    }}
+                                  >
+                                    {row.displayName}
+                                  </button>
+                                  {isYou ? <span className="leaderboardYouTag">You</span> : null}
+                                  {isTopOne ? (
+                                    <img
+                                      src="/logo-the-1-percent.png"
+                                      alt="Top 1%"
+                                      title="Top 1% finish"
+                                      className="leaderboardTopOneLogo"
+                                    />
+                                  ) : null}
+                                  <button type="button" className="secondary miniBtn" onClick={() => void onOpenUserStats(row.userId)}>Stats</button>
+                                </div>
+                                <div className="leaderboardMeta">
+                                  <span className="leaderboardPercentile">{percentile.toFixed(2)}%</span>
+                                  <span className="leaderboardPoints">{row.totalPoints} pts</span>
+                                </div>
+                              </div>
+                            </li>
+                          );
+                        };
                         return (
                           <>
                       <div className="leaderboardScrollWrap">
+                      {ownGroupRow ? (
+                        <>
+                          <div className="leaderboardYourEntryLabel">Your Entry</div>
+                          <ol className="list leaderboardList leaderboardYourEntryList">
+                            {renderGroupRow(ownGroupRow, ownGroupIndex, true)}
+                          </ol>
+                        </>
+                      ) : null}
                       <div className="leaderboardHeader">
                         <span>Rank</span>
                         <span>User name</span>
                         <span className="leaderboardHeaderMeta"><span>Percentile</span><span>Points</span></span>
                       </div>
                       <ol className="list leaderboardList">
-                      {leaderboardRows.map((row, index) => {
-                        const rank = rankFromPoints(leaderboardRows, index);
-                        const overallIndex = contestRowsForPercentile.findIndex(
-                          (contestRow) => contestRow.userId.trim().toLowerCase() === row.userId.trim().toLowerCase()
-                        );
-                        const overallRank = rankForUserByPoints(contestRowsForPercentile, row.userId);
-                        const percentile = overallRank ? percentileFromRank(contestRowsForPercentile.length, overallRank) : 0;
-                        const overallRow = overallIndex >= 0 ? contestRowsForPercentile[overallIndex] : null;
-                        const isTopOne = overallRow ? isTopOnePercentEntry(contestRowsForPercentile, overallRow) : false;
-                        return (
-                          <li key={row.userId} className="leaderboardRow">
-                            <span className="leaderboardRank">{rank}</span>
-                            <div className="leaderboardEntryBody">
-                              <div className="leaderboardNameCell">
-                                <button
-                                  type="button"
-                                  className="contestNameLink"
-                                  onClick={() => {
-                                    if (!selectedGroupContestId) return;
-                                    onLeaderboardNameClick(selectedGroupContestId, row.userId);
-                                  }}
-                                >
-                                  {row.displayName}
-                                </button>
-                                {isTopOne ? (
-                                  <img
-                                    src="/logo-the-1-percent.png"
-                                    alt="Top 1%"
-                                    title="Top 1% finish"
-                                    className="leaderboardTopOneLogo"
-                                  />
-                                ) : null}
-                                <button type="button" className="secondary miniBtn" onClick={() => void onOpenUserStats(row.userId)}>Stats</button>
-                              </div>
-                              <div className="leaderboardMeta">
-                                <span className="leaderboardPercentile">{percentile.toFixed(2)}%</span>
-                                <span className="leaderboardPoints">{row.totalPoints} pts</span>
-                              </div>
-                            </div>
-                          </li>
-                        );
-                      })}
+                      {leaderboardRows.map((row, index) => renderGroupRow(row, index, row.userId === userId))}
                     </ol>
                       </div>
                           </>
@@ -2989,20 +3001,39 @@ export default function App() {
                 <article className="card">
                   <h3>Top 1% Finishes (All Contests)</h3>
                   {isTopOneAggregateLoading ? <p className="muted">Loading Top 1% leaderboard...</p> : null}
-                  {!isTopOneAggregateLoading && topOneAggregateRows.length > 0 ? (
-                    <ol className="list topOneGlobalList">
-                      {topOneAggregateRows.map((row, index) => {
-                        const rank = rankFromTopOneCount(topOneAggregateRows, index);
-                        return (
-                          <li key={row.userId} className="topOneGlobalRow">
-                            <span className="leaderboardRank">{rank}</span>
-                            <div className="leaderboardNameCell"><span>{row.displayName}</span><button type="button" className="secondary miniBtn" onClick={() => void onOpenUserStats(row.userId)}>Stats</button></div>
-                            <span>{row.topOneCount}</span>
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  ) : null}
+                  {!isTopOneAggregateLoading && topOneAggregateRows.length > 0 ? (() => {
+                    const ownTopOneIndex = topOneAggregateRows.findIndex((row) => row.userId === userId);
+                    const ownTopOneRow = ownTopOneIndex >= 0 ? topOneAggregateRows[ownTopOneIndex] : null;
+                    const renderTopOneRow = (row: (typeof topOneAggregateRows)[number], index: number, isYou: boolean) => {
+                      const rank = rankFromTopOneCount(topOneAggregateRows, index);
+                      return (
+                        <li key={`${row.userId}${isYou ? '-you' : ''}`} className={'topOneGlobalRow' + (isYou ? ' isYourEntry' : '')}>
+                          <span className="leaderboardRank">{rank}</span>
+                          <div className="leaderboardNameCell">
+                            <span>{row.displayName}</span>
+                            {isYou ? <span className="leaderboardYouTag">You</span> : null}
+                            <button type="button" className="secondary miniBtn" onClick={() => void onOpenUserStats(row.userId)}>Stats</button>
+                          </div>
+                          <span>{row.topOneCount}</span>
+                        </li>
+                      );
+                    };
+                    return (
+                      <>
+                        {ownTopOneRow ? (
+                          <>
+                            <div className="leaderboardYourEntryLabel">Your Entry</div>
+                            <ol className="list topOneGlobalList leaderboardYourEntryList">
+                              {renderTopOneRow(ownTopOneRow, ownTopOneIndex, true)}
+                            </ol>
+                          </>
+                        ) : null}
+                        <ol className="list topOneGlobalList">
+                          {topOneAggregateRows.map((row, index) => renderTopOneRow(row, index, row.userId === userId))}
+                        </ol>
+                      </>
+                    );
+                  })() : null}
                 </article>
               ) : null}
               {leaderboardContestsToRender.map((contest) => {
@@ -3019,31 +3050,20 @@ export default function App() {
                         return sortDir === 'desc' ? bv - av : av - bv;
                       });
                       const sortArrow = (key: 'current' | 'best' | 'wins') => (sortKey === key ? (sortDir === 'desc' ? ' ▼' : ' ▲') : '');
-                      return (
-                      <div className="leaderboardScrollWrap">
-                        <div className="leaderboardHeader">
-                          <span>Rank</span>
-                          <span>User</span>
-                          <span className="leaderboardHeaderMeta">
-                            <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('current')}>Current{sortArrow('current')}</button>
-                            <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('best')}>Longest{sortArrow('best')}</button>
-                            <span className="leaderboardPctHeader">Longest %</span>
-                            <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('wins')}>Wins{sortArrow('wins')}</button>
-                            <span className="leaderboardPctHeader">Wins %</span>
-                          </span>
-                        </div>
-                        <ol className="list leaderboardList">
-                        {sortedRows.map((row, index) => {
-                          const isTopOneStreak = isTopOnePercentStreakEntry(rows, row);
-                          const isTopOneWins = isTopOnePercentWinsEntry(rows, row);
-                          const longestPercentile = streakPercentile(rows, row);
-                          const winPercentile = winsPercentile(rows, row);
-                          return (
-                          <li key={`${contest.id}-${row.userId}`} className="leaderboardRow">
-                            <span className="leaderboardRank">{index + 1}</span>
+                      const ownIndex = sortedRows.findIndex((row) => row.userId === userId);
+                      const ownRow = ownIndex >= 0 ? sortedRows[ownIndex] : null;
+                      const renderStreakRow = (row: (typeof sortedRows)[number], rank: number, isYou: boolean) => {
+                        const isTopOneStreak = isTopOnePercentStreakEntry(rows, row);
+                        const isTopOneWins = isTopOnePercentWinsEntry(rows, row);
+                        const longestPercentile = streakPercentile(rows, row);
+                        const winPercentile = winsPercentile(rows, row);
+                        return (
+                          <li key={`${contest.id}-${row.userId}${isYou ? '-you' : ''}`} className={'leaderboardRow' + (isYou ? ' isYourEntry' : '')}>
+                            <span className="leaderboardRank">{rank}</span>
                             <div className="leaderboardEntryBody">
                               <div className="leaderboardNameCell">
                                 <button type="button" className="contestNameLink" onClick={() => onLeaderboardNameClick(contest.id, row.userId)}>{leaderboardDisplayName(row)}</button>
+                                {isYou ? <span className="leaderboardYouTag">You</span> : null}
                                 {isTopOneStreak ? (
                                   <img
                                     src="/logo-the-1-percent.png"
@@ -3071,36 +3091,49 @@ export default function App() {
                               </div>
                             </div>
                           </li>
-                          );
-                        })}
+                        );
+                      };
+                      return (
+                      <div className="leaderboardScrollWrap">
+                        {ownRow ? (
+                          <>
+                            <div className="leaderboardYourEntryLabel">Your Entry</div>
+                            <ol className="list leaderboardList leaderboardYourEntryList">
+                              {renderStreakRow(ownRow, ownIndex + 1, true)}
+                            </ol>
+                          </>
+                        ) : null}
+                        <div className="leaderboardHeader">
+                          <span>Rank</span>
+                          <span>User</span>
+                          <span className="leaderboardHeaderMeta">
+                            <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('current')}>Current{sortArrow('current')}</button>
+                            <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('best')}>Longest{sortArrow('best')}</button>
+                            <span className="leaderboardPctHeader">Longest %</span>
+                            <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('wins')}>Wins{sortArrow('wins')}</button>
+                            <span className="leaderboardPctHeader">Wins %</span>
+                          </span>
+                        </div>
+                        <ol className="list leaderboardList">
+                        {sortedRows.map((row, index) => renderStreakRow(row, index + 1, row.userId === userId))}
                         </ol>
                       </div>
                       );
                     })() : (() => {
                       const showRecord = contest.type !== 'BRACKET_NCAAM';
-                      return (
-                      <>
-                        <div className="leaderboardScrollWrap">
-                        <div className="leaderboardHeader">
-                          <span>Rank</span>
-                          <span>User</span>
-                          <span className="leaderboardHeaderMeta">
-                            {showRecord ? <span className="leaderboardRecordHeader">W-L</span> : null}
-                            <span>Percentile</span>
-                            <span>Points</span>
-                          </span>
-                        </div>
-                        <ol className="list leaderboardList">
-                        {rows.map((row, index) => {
-                          const rank = rankFromPoints(rows, index);
-                          const percentile = percentileFromRank(rows.length, rank);
-                          const isTopOne = isTopOnePercentEntry(rows, row);
-                          return (
-                            <li key={`${contest.id}-${row.userId}`} className="leaderboardRow">
+                      const ownIndex = rows.findIndex((row) => row.userId === userId);
+                      const ownRow = ownIndex >= 0 ? rows[ownIndex] : null;
+                      const renderPointsRow = (row: (typeof rows)[number], index: number, isYou: boolean) => {
+                        const rank = rankFromPoints(rows, index);
+                        const percentile = percentileFromRank(rows.length, rank);
+                        const isTopOne = isTopOnePercentEntry(rows, row);
+                        return (
+                            <li key={`${contest.id}-${row.userId}${isYou ? '-you' : ''}`} className={'leaderboardRow' + (isYou ? ' isYourEntry' : '')}>
                               <span className="leaderboardRank">{rank}</span>
                               <div className="leaderboardEntryBody">
                                 <div className="leaderboardNameCell">
                                   <button type="button" className="contestNameLink" onClick={() => onLeaderboardNameClick(contest.id, row.userId)}>{leaderboardDisplayName(row)}</button>
+                                  {isYou ? <span className="leaderboardYouTag">You</span> : null}
                                   {isTopOne ? (
                                     <img
                                       src="/logo-the-1-percent.png"
@@ -3118,8 +3151,30 @@ export default function App() {
                                 </div>
                               </div>
                             </li>
-                          );
-                        })}
+                        );
+                      };
+                      return (
+                      <>
+                        <div className="leaderboardScrollWrap">
+                        {ownRow ? (
+                          <>
+                            <div className="leaderboardYourEntryLabel">Your Entry</div>
+                            <ol className="list leaderboardList leaderboardYourEntryList">
+                              {renderPointsRow(ownRow, ownIndex, true)}
+                            </ol>
+                          </>
+                        ) : null}
+                        <div className="leaderboardHeader">
+                          <span>Rank</span>
+                          <span>User</span>
+                          <span className="leaderboardHeaderMeta">
+                            {showRecord ? <span className="leaderboardRecordHeader">W-L</span> : null}
+                            <span>Percentile</span>
+                            <span>Points</span>
+                          </span>
+                        </div>
+                        <ol className="list leaderboardList">
+                        {rows.map((row, index) => renderPointsRow(row, index, row.userId === userId))}
                         </ol>
                         </div>
                       </>

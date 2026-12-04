@@ -1142,6 +1142,39 @@ td {
   text-align: right;
 }
 
+.leaderboardYourEntryLabel {
+  color: var(--gold);
+  font-weight: 800;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin: 4px 0 2px;
+}
+
+.leaderboardYourEntryList {
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--accent-2);
+}
+
+.leaderboardRow.isYourEntry,
+.topOneGlobalRow.isYourEntry {
+  background: color-mix(in srgb, var(--accent), transparent 88%);
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent), transparent 60%) inset;
+}
+
+.leaderboardYouTag {
+  background: var(--accent);
+  color: #1a1407;
+  font-size: 0.64rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
 .leaderboardTopOneToggle {
   margin: 6px 0 2px;
 }
