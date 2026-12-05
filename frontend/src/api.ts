@@ -89,7 +89,7 @@ export type StreakPick = {
   id: string;
   gameId: string;
   pickedWinner: string;
-  status: 'ACTIVE' | 'WON' | 'LOST' | 'FORFEITED';
+  status: 'ACTIVE' | 'WON' | 'LOST' | 'FORFEITED' | 'VOIDED';
   createdAt: string;
   homeTeam: string;
   awayTeam: string;

@@ -331,9 +331,11 @@ async function gradeStreakContest(contest: ContestRow): Promise<{ contestId: str
   let changedEntries = 0;
   for (const row of resolvable.rows) {
     if (row.propStatus === 'VOID') {
-      // Not the user's fault a prop never resolved - forfeit the pick without
+      // Not the user's fault a prop never resolved - void the pick without
       // touching their streak so they simply get a fresh active-pick slot.
-      await query("update streak_picks set status = 'FORFEITED', resolved_at = now() where id = $1", [row.pickId]);
+      // Distinct from a user-initiated FORFEITED pick, which always counts
+      // as a loss regardless of how the game actually turns out.
+      await query("update streak_picks set status = 'VOIDED', resolved_at = now() where id = $1", [row.pickId]);
       changedEntries += 1;
       continue;
     }
@@ -342,9 +344,9 @@ async function gradeStreakContest(contest: ContestRow): Promise<{ contestId: str
       // A true push - the game finished with no winner (a tie, or a soccer
       // draw with no known favorite to apply the win/loss rule to), or it
       // was postponed/canceled and will never finish. Not the user's fault
-      // either way, so forfeit without touching the streak rather than
-      // leaving the pick stuck ACTIVE forever.
-      await query("update streak_picks set status = 'FORFEITED', resolved_at = now() where id = $1", [row.pickId]);
+      // either way, so void without touching the streak rather than leaving
+      // the pick stuck ACTIVE forever.
+      await query("update streak_picks set status = 'VOIDED', resolved_at = now() where id = $1", [row.pickId]);
       changedEntries += 1;
       continue;
     }

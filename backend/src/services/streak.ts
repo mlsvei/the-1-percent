@@ -35,6 +35,19 @@ export async function ensureStreakSchema() {
       resolved_at timestamptz
     )
   `);
+
+  const pickStatusConstraint = await query<{ def: string }>(
+    `select pg_get_constraintdef(oid) as def
+       from pg_constraint
+      where conrelid = 'streak_picks'::regclass and conname = 'streak_picks_status_check'`
+  );
+  if (!pickStatusConstraint.rows[0]?.def.includes('VOIDED')) {
+    await query('alter table streak_picks drop constraint if exists streak_picks_status_check');
+    await query(
+      `alter table streak_picks add constraint streak_picks_status_check
+         check (status in ('ACTIVE','WON','LOST','FORFEITED','VOIDED'))`
+    );
+  }
   await query(
     `create unique index if not exists streak_picks_one_active_per_entry
        on streak_picks (entry_id) where status = 'ACTIVE'`

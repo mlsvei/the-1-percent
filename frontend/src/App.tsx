@@ -4112,7 +4112,12 @@ export default function App() {
                               const isGraded = Boolean(game.winner) || statusLower.includes('final') || statusLower.includes('complete') || statusLower.startsWith('ft');
                               const statusLabel = isGraded ? 'FINAL' : hasStarted ? 'LIVE' : `${fmtDateEastern(game.startTime)} ET`;
                               const myPick = streakState?.history.find((pick) => pick.gameId === game.id);
-                              const myPickClass = myPick?.status === 'WON' ? 'myPickCorrect' : myPick?.status === 'LOST' ? 'myPickWrong' : '';
+                              const myPickClass =
+                                myPick?.status === 'WON'
+                                  ? 'myPickCorrect'
+                                  : myPick?.status === 'LOST' || myPick?.status === 'FORFEITED'
+                                    ? 'myPickWrong'
+                                    : '';
                               const underdogTeam =
                                 game.sport === 'SOCCER' && game.favoriteTeam
                                   ? game.favoriteTeam === game.homeTeam
@@ -4313,7 +4318,7 @@ export default function App() {
                                     ? `${pick.selectedOptionLabel} - ${pick.propLabel}`
                                     : `${pick.pickedWinner} (${pick.awayTeam} @ ${pick.homeTeam})`}
                                 </span>
-                                <span className={pick.status === 'WON' ? 'saveCheck' : pick.status === 'LOST' ? 'saveMiss' : 'muted'}>
+                                <span className={pick.status === 'WON' ? 'saveCheck' : pick.status === 'LOST' || pick.status === 'FORFEITED' ? 'saveMiss' : 'muted'}>
                                   {pick.status}
                                 </span>
                               </li>
