@@ -4121,7 +4121,10 @@ export default function App() {
                                   : null;
                               return (
                                 <article key={game.id} className={'pickRow pickemGameCard ' + myPickClass}>
-                                  <div className="muted olympicMeta">{game.sport} · {statusLabel}</div>
+                                  <div className="muted olympicMeta">
+                                    {game.sport} · {statusLabel}
+                                    {hasStarted ? <span className="lockIcon" aria-label="Locked" title="Picks closed">🔒</span> : null}
+                                  </div>
                                   <div className="streakGameTitle">{game.awayTeam} vs. {game.homeTeam}</div>
                                   {gameProp ? (
                                     <>

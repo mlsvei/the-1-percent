@@ -649,6 +649,12 @@ td {
   line-height: 1;
 }
 
+.lockIcon {
+  margin-left: 6px;
+  font-size: 0.78rem;
+  opacity: 0.55;
+}
+
 .olympicBracketBoard {
   margin-top: 8px;
   background: transparent;
