@@ -1355,6 +1355,7 @@ td {
   grid-template-columns: 80px 1fr 180px;
   align-items: center;
   gap: 8px;
+  padding: 8px 10px;
 }
 
 .topOneGlobalRow .leaderboardNameCell > span:first-child {
