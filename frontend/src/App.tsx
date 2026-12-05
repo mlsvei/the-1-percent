@@ -2768,6 +2768,11 @@ export default function App() {
                         return (
                           <>
                       <div className="leaderboardScrollWrap">
+                      <div className="leaderboardHeader">
+                        <span>Rank</span>
+                        <span>User name</span>
+                        <span className="leaderboardHeaderMeta"><span>Percentile</span><span>Points</span></span>
+                      </div>
                       {ownGroupRow ? (
                         <>
                           <div className="leaderboardYourEntryLabel">Your Entry</div>
@@ -2776,11 +2781,6 @@ export default function App() {
                           </ol>
                         </>
                       ) : null}
-                      <div className="leaderboardHeader">
-                        <span>Rank</span>
-                        <span>User name</span>
-                        <span className="leaderboardHeaderMeta"><span>Percentile</span><span>Points</span></span>
-                      </div>
                       <ol className="list leaderboardList">
                       {leaderboardRows.map((row, index) => renderGroupRow(row, index, row.userId === userId))}
                     </ol>
@@ -3118,14 +3118,6 @@ export default function App() {
                       };
                       return (
                       <div className="leaderboardScrollWrap">
-                        {ownRow ? (
-                          <>
-                            <div className="leaderboardYourEntryLabel">Your Entry</div>
-                            <ol className="list leaderboardList leaderboardYourEntryList">
-                              {renderStreakRow(ownRow, ownIndex + 1, true)}
-                            </ol>
-                          </>
-                        ) : null}
                         <div className="leaderboardHeader">
                           <span>Rank</span>
                           <span>User</span>
@@ -3137,6 +3129,14 @@ export default function App() {
                             <span className="leaderboardPctHeader">Wins %</span>
                           </span>
                         </div>
+                        {ownRow ? (
+                          <>
+                            <div className="leaderboardYourEntryLabel">Your Entry</div>
+                            <ol className="list leaderboardList leaderboardYourEntryList">
+                              {renderStreakRow(ownRow, ownIndex + 1, true)}
+                            </ol>
+                          </>
+                        ) : null}
                         <ol className="list leaderboardList">
                         {sortedRows.map((row, index) => renderStreakRow(row, index + 1, row.userId === userId))}
                         </ol>
@@ -3179,14 +3179,6 @@ export default function App() {
                       return (
                       <>
                         <div className="leaderboardScrollWrap">
-                        {ownRow ? (
-                          <>
-                            <div className="leaderboardYourEntryLabel">Your Entry</div>
-                            <ol className="list leaderboardList leaderboardYourEntryList">
-                              {renderPointsRow(ownRow, ownIndex, true)}
-                            </ol>
-                          </>
-                        ) : null}
                         <div className="leaderboardHeader">
                           <span>Rank</span>
                           <span>User</span>
@@ -3196,6 +3188,14 @@ export default function App() {
                             <span>Points</span>
                           </span>
                         </div>
+                        {ownRow ? (
+                          <>
+                            <div className="leaderboardYourEntryLabel">Your Entry</div>
+                            <ol className="list leaderboardList leaderboardYourEntryList">
+                              {renderPointsRow(ownRow, ownIndex, true)}
+                            </ol>
+                          </>
+                        ) : null}
                         <ol className="list leaderboardList">
                         {rows.map((row, index) => renderPointsRow(row, index, row.userId === userId))}
                         </ol>
