@@ -3042,7 +3042,7 @@ export default function App() {
                       );
                     };
                     return (
-                      <>
+                      <div className="leaderboardScrollWrap">
                         {ownTopOneRow ? (
                           <>
                             <div className="leaderboardYourEntryLabel">Your Entry</div>
@@ -3054,7 +3054,7 @@ export default function App() {
                         <ol className="list topOneGlobalList">
                           {topOneAggregateRows.map((row, index) => renderTopOneRow(row, index, row.userId === userId))}
                         </ol>
-                      </>
+                      </div>
                     );
                   })() : null}
                 </article>

@@ -524,6 +524,10 @@ td {
     min-width: 680px;
   }
 
+  .leaderboardScrollWrap .topOneGlobalList {
+    min-width: 480px;
+  }
+
   .leaderboardList .leaderboardRow {
     grid-template-columns: 24px 1fr auto;
     gap: 8px;
@@ -1355,7 +1359,7 @@ td {
   grid-template-columns: 80px 1fr 180px;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 12px 10px;
 }
 
 .topOneGlobalRow .leaderboardNameCell > span:first-child {
