@@ -57,6 +57,20 @@ export function streakContestEndIso(windowEnd: string): string {
   return streakSlateCutoffIso(nextDayKey);
 }
 
+// A game whose status still reads as pre-game/delayed/postponed/canceled
+// hasn't actually kicked off yet, regardless of how long past its scheduled
+// start time it is - mirrors the backend's swap-eligibility check so a
+// delayed game doesn't lock a user into an active pick they can't get out of
+// without a streak-resetting forfeit.
+export function hasGameActuallyStarted(status: string, startTime: string, nowMs: number): boolean {
+  if (new Date(startTime).getTime() > nowMs) return false;
+  const normalized = status.trim().toLowerCase();
+  if (normalized === 'scheduled' || normalized.includes('delay') || normalized.includes('postpon') || normalized.includes('cancel')) {
+    return false;
+  }
+  return true;
+}
+
 export function toLocalDateTimeValue(iso: string): string {
   const d = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, '0');

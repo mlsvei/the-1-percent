@@ -321,7 +321,7 @@ async function gradeStreakContest(contest: ContestRow): Promise<{ contestId: str
           (sp.prop_id is null and g.winner is not null)
           or (
             sp.prop_id is null and g.winner is null
-            and (g.status ilike '%final%' or g.status ilike 'FT%')
+            and (g.status ilike '%final%' or g.status ilike 'FT%' or g.status ilike '%postpon%' or g.status ilike '%cancel%')
           )
           or (sp.prop_id is not null and p.status in ('GRADED','VOID'))
         )`,
@@ -340,8 +340,9 @@ async function gradeStreakContest(contest: ContestRow): Promise<{ contestId: str
 
     if (!row.propId && row.winner == null && !(row.sport === 'SOCCER' && row.favoriteTeam)) {
       // A true push - the game finished with no winner (a tie, or a soccer
-      // draw with no known favorite to apply the win/loss rule to). Not a
-      // win or a loss, so forfeit without touching the streak rather than
+      // draw with no known favorite to apply the win/loss rule to), or it
+      // was postponed/canceled and will never finish. Not the user's fault
+      // either way, so forfeit without touching the streak rather than
       // leaving the pick stuck ACTIVE forever.
       await query("update streak_picks set status = 'FORFEITED', resolved_at = now() where id = $1", [row.pickId]);
       changedEntries += 1;

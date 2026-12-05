@@ -36,7 +36,7 @@ import {
 import { renderBracketTeamIcon, renderUefaTeamIcon } from './lib/bracketIcons';
 import { MarchRegionView, MARCH_MADNESS_SEEDS, NCAAB_CONFERENCE_TEAMS } from './lib/marchMadness';
 import { nbaLogoUrl, nhlLogoUrl, nflLogoUrl } from './lib/teamAssets';
-import { ContestSportFilter, fmtDate, fmtDateEastern, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter } from './lib/format';
+import { ContestSportFilter, fmtDate, fmtDateEastern, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter } from './lib/format';
 import {
   leaderboardDisplayName,
   rankFromPoints,
@@ -4052,7 +4052,7 @@ export default function App() {
                             </p>
                           )}
                           <p className="muted">Starts {fmtDateEastern(streakState.activePick.startTime)} ET</p>
-                          {new Date(streakState.activePick.startTime).getTime() <= nowMs ? (
+                          {hasGameActuallyStarted(streakState.activePick.gameStatus, streakState.activePick.startTime, nowMs) ? (
                             <button
                               type="button"
                               className="secondary"
@@ -4062,7 +4062,11 @@ export default function App() {
                               Forfeit Pick
                             </button>
                           ) : (
-                            <p className="muted">Pick another game anytime before this one starts - no forfeit needed.</p>
+                            <p className="muted">
+                              {new Date(streakState.activePick.startTime).getTime() <= nowMs
+                                ? "This game is delayed and hasn't started yet - pick another game anytime, no forfeit needed."
+                                : 'Pick another game anytime before this one starts - no forfeit needed.'}
+                            </p>
                           )}
                         </article>
                       ) : null}
@@ -4100,7 +4104,7 @@ export default function App() {
                               const awayLogo = teamLogoUrlForSport(game.sport, game.awayTeam);
                               const homeLogo = teamLogoUrlForSport(game.sport, game.homeTeam);
                               const activePick = streakState?.activePick;
-                              const activePickStarted = activePick ? new Date(activePick.startTime).getTime() <= nowMs : false;
+                              const activePickStarted = activePick ? hasGameActuallyStarted(activePick.gameStatus, activePick.startTime, nowMs) : false;
                               const pickDisabled = isViewingContestParticipantEntry || (Boolean(activePick) && activePickStarted);
                               const isActiveGame = activePick?.gameId === game.id;
                               const hasStarted = new Date(game.startTime).getTime() <= nowMs;

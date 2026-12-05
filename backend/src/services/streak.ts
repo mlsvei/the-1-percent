@@ -66,6 +66,30 @@ export async function ensureStreakSchema() {
   streakSchemaEnsured = true;
 }
 
+// A game in this state will never reach "Final" on its own - postponed and
+// canceled games stay stuck in whatever status the source reports forever,
+// unlike a delay/suspension which can still resume play. Picks and props
+// tied to a game in this state should be forfeited/voided outright rather
+// than left waiting for a Final that's never coming.
+export function isPermanentlyVoidGameStatus(status: string): boolean {
+  return /postpon|cancel/i.test(status);
+}
+
+// A game whose status still reads as pre-game/delayed, or postponed/
+// canceled, hasn't actually kicked off yet regardless of how long past its
+// scheduled start time it is. Used to decide whether a user can still swap
+// their active Streak pick for free (same as before kickoff) instead of
+// being forced into a streak-resetting forfeit over a delay that isn't
+// their fault.
+export function hasGameLikelyStarted(status: string, startTimeIso: string): boolean {
+  if (new Date(startTimeIso).getTime() > Date.now()) return false;
+  const normalized = status.trim().toLowerCase();
+  if (normalized === 'scheduled' || normalized.includes('delay') || isPermanentlyVoidGameStatus(status)) {
+    return false;
+  }
+  return true;
+}
+
 // Only NFL/NBA/NCAAM/Soccer games are reliably traceable back to a real ESPN
 // event id in this app's ingest (see game-ingest.ts/sportsdataio.ts) - NHL
 // never goes through ESPN, and NBA/NCAAM/Soccer silently fall back to a
@@ -243,6 +267,17 @@ export async function gradeOpenStreakProps(contestId: string): Promise<void> {
 
   for (const [, props] of byGame) {
     const { providerGameId, sport, gameStatus, homeTeam, awayTeam } = props[0];
+
+    if (isPermanentlyVoidGameStatus(gameStatus)) {
+      // Game was postponed/canceled - it'll never reach Final, so there's no
+      // ESPN data to wait for. Void these outright instead of leaving them
+      // stuck OPEN forever.
+      for (const prop of props) {
+        await query("update streak_props set status = 'VOID', graded_at = now() where id = $1", [prop.id]);
+      }
+      continue;
+    }
+
     const espnGameId = resolveEspnGameId(providerGameId, sport);
     if (!espnGameId) continue;
 

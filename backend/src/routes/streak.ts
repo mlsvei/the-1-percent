@@ -5,7 +5,7 @@ import { query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
 import { requireContestCreator } from '../middleware/require-contest-creator.js';
 import { refreshContestStatuses } from '../services/contest-status.js';
-import { ensureStreakSchema, verifyEspnTraceable } from '../services/streak.js';
+import { ensureStreakSchema, hasGameLikelyStarted, verifyEspnTraceable } from '../services/streak.js';
 import type { NormalizedGame } from '../integrations/sportsdataio.js';
 import type { AuthenticatedRequest } from '../types.js';
 
@@ -126,8 +126,8 @@ streakRouter.post('/contests/:contestId/streak-picks', requireUser, async (req: 
 
   const entry = await getOrCreateEntry(req.params.contestId, req.userId);
 
-  const active = await query<{ id: string; startTime: string }>(
-    `select sp.id, g.start_time as "startTime"
+  const active = await query<{ id: string; startTime: string; status: string }>(
+    `select sp.id, g.start_time as "startTime", g.status
        from streak_picks sp
        join games g on g.id = sp.game_id
       where sp.entry_id = $1 and sp.status = 'ACTIVE'`,
@@ -135,11 +135,13 @@ streakRouter.post('/contests/:contestId/streak-picks', requireUser, async (req: 
   );
   const activePick = active.rows[0];
   if (activePick) {
-    if (new Date(activePick.startTime).getTime() <= Date.now()) {
+    if (hasGameLikelyStarted(activePick.status, activePick.startTime)) {
       res.status(409).json({ error: 'You already have an active pick. Forfeit it or wait for its game to finish first.' });
       return;
     }
-    // Active pick's game hasn't started yet - freely swap it for the new pick, no forfeit needed.
+    // Active pick's game hasn't actually started yet - either its scheduled
+    // kickoff hasn't arrived, or it has but the game is delayed/postponed/
+    // canceled - freely swap it for the new pick, no forfeit needed.
     await query('delete from streak_picks where id = $1', [activePick.id]);
   }
 
@@ -342,6 +344,7 @@ streakRouter.get('/contests/:contestId/streak-picks/me', requireUser, async (req
     homeTeam: string;
     awayTeam: string;
     startTime: string;
+    gameStatus: string;
     sport: string;
     favoriteTeam: string | null;
     propId: string | null;
@@ -349,7 +352,7 @@ streakRouter.get('/contests/:contestId/streak-picks/me', requireUser, async (req
     selectedOptionLabel: string | null;
   }>(
     `select sp.id, sp.game_id as "gameId", sp.picked_winner as "pickedWinner", sp.status, sp.created_at as "createdAt",
-            g.home_team as "homeTeam", g.away_team as "awayTeam", g.start_time as "startTime",
+            g.home_team as "homeTeam", g.away_team as "awayTeam", g.start_time as "startTime", g.status as "gameStatus",
             g.sport, g.favorite_team as "favoriteTeam",
             p.id as "propId", p.label as "propLabel",
             case when p.id is null then null
