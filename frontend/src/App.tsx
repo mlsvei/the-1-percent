@@ -8,7 +8,7 @@ import {
   Group,
   GroupPicksGrid,
   PublicGroupRow,
-  PrivateGroupNameRow,
+  GroupSearchRow,
   LeaderboardRow,
   TopOneAggregateRow,
   ParticipantContestEntry,
@@ -319,12 +319,13 @@ export default function App() {
   const [groupName, setGroupName] = useState('');
   const [groupVisibility, setGroupVisibility] = useState<'PUBLIC' | 'PRIVATE'>('PUBLIC');
   const [groupPassword, setGroupPassword] = useState('');
-  const [publicGroupName, setPublicGroupName] = useState('');
-  const [privateGroupName, setPrivateGroupName] = useState('');
-  const [privateGroupPassword, setPrivateGroupPassword] = useState('');
   const [popularPublicGroups, setPopularPublicGroups] = useState<PublicGroupRow[]>([]);
-  const [privateGroupNames, setPrivateGroupNames] = useState<PrivateGroupNameRow[]>([]);
   const [isPopularGroupsLoading, setIsPopularGroupsLoading] = useState(false);
+  const [groupSearchQuery, setGroupSearchQuery] = useState('');
+  const [groupSearchResults, setGroupSearchResults] = useState<GroupSearchRow[]>([]);
+  const [isGroupSearchLoading, setIsGroupSearchLoading] = useState(false);
+  const [joiningPrivateGroupId, setJoiningPrivateGroupId] = useState('');
+  const [privateJoinPasswordDraft, setPrivateJoinPasswordDraft] = useState('');
 
   const [overrideProviderGameId, setOverrideProviderGameId] = useState('');
   const [overrideStatus, setOverrideStatus] = useState('');
@@ -1015,18 +1016,13 @@ export default function App() {
   async function refreshPopularGroups(contestId: string) {
     if (!contestId) {
       setPopularPublicGroups([]);
-      setPrivateGroupNames([]);
       return;
     }
 
     setIsPopularGroupsLoading(true);
     try {
-      const [publicData, privateData] = await Promise.all([
-        api.publicGroups(authToken, contestId),
-        api.privateGroupNames(authToken, contestId)
-      ]);
+      const publicData = await api.publicGroups(authToken, contestId);
       setPopularPublicGroups(publicData.groups);
-      setPrivateGroupNames(privateData.groups);
     } catch (err) {
       handleAppError(err);
     } finally {
@@ -1141,13 +1137,43 @@ export default function App() {
 
     if (!authToken || !contestIdForPublicGroups) {
       setPopularPublicGroups([]);
-      setPrivateGroupNames([]);
       setIsPopularGroupsLoading(false);
       return;
     }
 
     void refreshPopularGroups(contestIdForPublicGroups);
   }, [userId, activeTopPage, selectedGroupContestId, selectedContestId]);
+
+  useEffect(() => {
+    const contestId = activeTopPage === 'groups' ? selectedGroupContestId : '';
+    const q = groupSearchQuery.trim();
+
+    if (!authToken || !contestId || !q) {
+      setGroupSearchResults([]);
+      setIsGroupSearchLoading(false);
+      return;
+    }
+
+    let active = true;
+    setIsGroupSearchLoading(true);
+    const timer = window.setTimeout(() => {
+      api.searchGroups(authToken, contestId, q)
+        .then((data) => {
+          if (active) setGroupSearchResults(data.groups);
+        })
+        .catch((err) => {
+          if (active) handleAppError(err);
+        })
+        .finally(() => {
+          if (active) setIsGroupSearchLoading(false);
+        });
+    }, 300);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [authToken, activeTopPage, selectedGroupContestId, groupSearchQuery]);
 
   useEffect(() => {
     let active = true;
@@ -1620,8 +1646,7 @@ export default function App() {
     }
   }
 
-  async function onJoinGroup(e: FormEvent) {
-    e.preventDefault();
+  async function onJoinSearchedGroup(group: GroupSearchRow) {
     setError('');
     try {
       const contestId = activeContestIdForGroupActions();
@@ -1629,13 +1654,9 @@ export default function App() {
         setError('Select a contest first to join a group.');
         return;
       }
-      const matchedGroup = popularPublicGroups.find((group) => !group.isMember && group.name.trim().toLowerCase() === publicGroupName.trim().toLowerCase());
-      if (!matchedGroup) {
-        setError('Enter the exact public group name.');
-        return;
-      }
-      await api.joinGroup(authToken, contestId, matchedGroup.id);
-      setPublicGroupName('');
+      await api.joinGroup(authToken, contestId, group.id);
+      setGroupSearchQuery('');
+      setGroupSearchResults([]);
       await refreshAll(authToken, contestId);
       await refreshPopularGroups(contestId);
       setStatus('Joined public group.');
@@ -1644,8 +1665,7 @@ export default function App() {
     }
   }
 
-  async function onJoinPrivateGroup(e: FormEvent) {
-    e.preventDefault();
+  async function onConfirmPrivateJoin(group: GroupSearchRow) {
     setError('');
     try {
       const contestId = activeContestIdForGroupActions();
@@ -1653,17 +1673,15 @@ export default function App() {
         setError('Select a contest first to join a group.');
         return;
       }
-      if (!privateGroupName.trim()) {
-        setError('Enter the private group name.');
+      if (!privateJoinPasswordDraft.trim()) {
+        setError('Enter the group password.');
         return;
       }
-      if (!privateGroupPassword.trim()) {
-        setError('Enter the private group password.');
-        return;
-      }
-      await api.joinPrivateGroup(authToken, contestId, privateGroupName.trim(), privateGroupPassword.trim());
-      setPrivateGroupName('');
-      setPrivateGroupPassword('');
+      await api.joinPrivateGroup(authToken, contestId, group.name, privateJoinPasswordDraft.trim());
+      setJoiningPrivateGroupId('');
+      setPrivateJoinPasswordDraft('');
+      setGroupSearchQuery('');
+      setGroupSearchResults([]);
       await refreshAll(authToken, contestId);
       await refreshPopularGroups(contestId);
       setStatus('Joined private group.');
@@ -2584,46 +2602,72 @@ export default function App() {
                       </form>
 
                       <div className="stack">
-                        <form className="stack" onSubmit={onJoinGroup}>
-                          <h4>Join a Public Group</h4>
-                          <input
-                            value={publicGroupName}
-                            onChange={(e) => setPublicGroupName(e.target.value)}
-                            placeholder="Public group name"
-                            list="public-group-names"
-                          />
-                          <datalist id="public-group-names">
-                            {popularPublicGroups
-                              .filter((group) => !group.isMember)
-                              .map((group) => (
-                                <option key={group.id} value={group.name}>
-                                  {group.memberCount} members
-                                </option>
-                              ))}
-                          </datalist>
-                          <button type="submit">Join Public Group</button>
-                        </form>
-
-                        <form className="stack" onSubmit={onJoinPrivateGroup}>
-                          <h4>Join a Private Group</h4>
-                          <input
-                            value={privateGroupName}
-                            onChange={(e) => setPrivateGroupName(e.target.value)}
-                            placeholder="Private group name"
-                            list="private-group-names"
-                          />
-                          <datalist id="private-group-names">
-                            {privateGroupNames.map((group) => (
-                              <option key={group.name} value={group.name} />
+                        <h4>Search Groups</h4>
+                        <input
+                          value={groupSearchQuery}
+                          onChange={(e) => {
+                            setGroupSearchQuery(e.target.value);
+                            setJoiningPrivateGroupId('');
+                            setPrivateJoinPasswordDraft('');
+                          }}
+                          placeholder="Search by group name"
+                        />
+                        {isGroupSearchLoading ? <p className="muted">Searching...</p> : null}
+                        {!isGroupSearchLoading && groupSearchQuery.trim() && groupSearchResults.length === 0 ? (
+                          <p className="muted">No groups match "{groupSearchQuery.trim()}".</p>
+                        ) : null}
+                        {groupSearchResults.length > 0 ? (
+                          <ul className="list">
+                            {groupSearchResults.map((group) => (
+                              <li key={group.id}>
+                                <strong>{group.name}</strong>
+                                <span>
+                                  {group.visibility === 'PUBLIC' ? 'Public' : 'Private'} &middot; Group Size: {group.memberCount}
+                                </span>
+                                {group.isMember ? (
+                                  <button type="button" className="secondary" disabled>
+                                    Joined
+                                  </button>
+                                ) : group.visibility === 'PUBLIC' ? (
+                                  <button
+                                    type="button"
+                                    className="secondary"
+                                    onClick={() => void onJoinSearchedGroup(group)}
+                                  >
+                                    Join
+                                  </button>
+                                ) : joiningPrivateGroupId === group.id ? (
+                                  <form
+                                    className="stack"
+                                    onSubmit={(e) => {
+                                      e.preventDefault();
+                                      void onConfirmPrivateJoin(group);
+                                    }}
+                                  >
+                                    <input
+                                      value={privateJoinPasswordDraft}
+                                      onChange={(e) => setPrivateJoinPasswordDraft(e.target.value)}
+                                      placeholder="Group password"
+                                      autoFocus
+                                    />
+                                    <button type="submit">Confirm Join</button>
+                                  </form>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="secondary"
+                                    onClick={() => {
+                                      setJoiningPrivateGroupId(group.id);
+                                      setPrivateJoinPasswordDraft('');
+                                    }}
+                                  >
+                                    Join
+                                  </button>
+                                )}
+                              </li>
                             ))}
-                          </datalist>
-                          <input
-                            value={privateGroupPassword}
-                            onChange={(e) => setPrivateGroupPassword(e.target.value)}
-                            placeholder="Group password"
-                          />
-                          <button type="submit">Join Private Group</button>
-                        </form>
+                          </ul>
+                        ) : null}
                       </div>
                     </div>
                   </section>
@@ -2647,28 +2691,32 @@ export default function App() {
                     </select>
                   </div>
 
-                  <h3>Popular Public Groups</h3>
-                  {isPopularGroupsLoading ? <p className="muted">Loading public groups...</p> : null}
-                  {!isPopularGroupsLoading && popularPublicGroups.length === 0 ? (
-                    <p className="muted">No public groups available for this contest yet.</p>
-                  ) : null}
-                  {popularPublicGroups.length > 0 ? (
-                    <ul className="list">
-                      {popularPublicGroups.map((group) => (
-                        <li key={group.id}>
-                          <strong>{group.name}</strong>
-                          <span>{group.memberCount} member{group.memberCount === 1 ? '' : 's'}</span>
-                          <button
-                            type="button"
-                            className="secondary"
-                            onClick={() => void onJoinPopularGroup(group.contestId, group.id)}
-                            disabled={group.isMember}
-                          >
-                            {group.isMember ? 'Joined' : 'Join'}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
+                  {!groupSearchQuery.trim() ? (
+                    <>
+                      <h3>Popular Public Groups</h3>
+                      {isPopularGroupsLoading ? <p className="muted">Loading public groups...</p> : null}
+                      {!isPopularGroupsLoading && popularPublicGroups.length === 0 ? (
+                        <p className="muted">No public groups available for this contest yet.</p>
+                      ) : null}
+                      {popularPublicGroups.length > 0 ? (
+                        <ul className="list">
+                          {popularPublicGroups.map((group) => (
+                            <li key={group.id}>
+                              <strong>{group.name}</strong>
+                              <span>Public &middot; Group Size: {group.memberCount}</span>
+                              <button
+                                type="button"
+                                className="secondary"
+                                onClick={() => void onJoinPopularGroup(group.contestId, group.id)}
+                                disabled={group.isMember}
+                              >
+                                {group.isMember ? 'Joined' : 'Join'}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </>
                   ) : null}
                 </>
               )}

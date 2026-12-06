@@ -158,8 +158,13 @@ export type PublicGroupRow = {
   isMember: boolean;
 };
 
-export type PrivateGroupNameRow = {
+export type GroupSearchRow = {
+  id: string;
+  contestId: string;
   name: string;
+  visibility: 'PUBLIC' | 'PRIVATE';
+  memberCount: number;
+  isMember: boolean;
 };
 
 export type Entry = {
@@ -456,9 +461,9 @@ export const api = {
     );
   },
 
-  async privateGroupNames(userId: string, contestId: string) {
-    return request<{ groups: PrivateGroupNameRow[] }>(
-      `/groups/private-names?contestId=${encodeURIComponent(contestId)}`,
+  async searchGroups(userId: string, contestId: string, q: string) {
+    return request<{ groups: GroupSearchRow[] }>(
+      `/groups/search?contestId=${encodeURIComponent(contestId)}&q=${encodeURIComponent(q)}`,
       {},
       userId
     );

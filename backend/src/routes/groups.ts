@@ -146,7 +146,7 @@ groupsRouter.get('/groups/public', requireUser, async (req: AuthenticatedRequest
   res.json({ groups: result.rows });
 });
 
-groupsRouter.get('/groups/private-names', requireUser, async (req: AuthenticatedRequest, res) => {
+groupsRouter.get('/groups/search', requireUser, async (req: AuthenticatedRequest, res) => {
   const contestIdParam = req.query.contestId;
   if (typeof contestIdParam !== 'string') {
     res.status(400).json({ error: 'contestId query parameter is required' });
@@ -159,15 +159,36 @@ groupsRouter.get('/groups/private-names', requireUser, async (req: Authenticated
     return;
   }
 
+  const qParam = req.query.q;
+  const q = typeof qParam === 'string' ? qParam.trim() : '';
+  if (!q) {
+    res.json({ groups: [] });
+    return;
+  }
+
   const result = await query<{
+    id: string;
+    contestId: string;
     name: string;
+    visibility: 'PUBLIC' | 'PRIVATE';
+    memberCount: number;
+    isMember: boolean;
   }>(
-    `select g.name
+    `select g.id,
+            gc.contest_id as "contestId",
+            g.name,
+            g.visibility,
+            count(distinct gm_all.user_id)::int as "memberCount",
+            bool_or(gm_me.user_id is not null) as "isMember"
      from groups g
      join group_contests gc on gc.group_id = g.id
-     where gc.contest_id = $1 and g.visibility = 'PRIVATE'
-     order by g.created_at desc`,
-    [contestIdParam]
+     left join group_members gm_all on gm_all.group_id = g.id
+     left join group_members gm_me on gm_me.group_id = g.id and gm_me.user_id = $3
+     where gc.contest_id = $1 and g.name ilike '%' || $2 || '%'
+     group by g.id, gc.contest_id, g.name, g.visibility
+     order by count(distinct gm_all.user_id) desc, g.name asc
+     limit 20`,
+    [contestIdParam, q, req.userId]
   );
 
   res.json({ groups: result.rows });
