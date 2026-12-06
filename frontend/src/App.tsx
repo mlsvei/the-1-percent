@@ -1745,6 +1745,10 @@ export default function App() {
 
   async function onSelectStraightPickemTeam(game: Game, pickedWinner: string) {
     if (!selectedContestId || !isStraightPickemContest || isViewingContestParticipantEntry) return;
+    if (new Date(game.startTime).getTime() <= Date.now()) {
+      setStatus('That game has already locked.');
+      return;
+    }
     setError('');
 
     const nextDraft: PickDraft = {
@@ -3895,6 +3899,7 @@ export default function App() {
                           const statusLower = game.status.toLowerCase();
                           const isGraded = Boolean(game.winner) || statusLower.includes('final') || statusLower.includes('complete');
                           const isLive = !isGraded && new Date(game.startTime).getTime() <= nowMs;
+                          const isLocked = isGraded || isLive;
                           const awayWon = isGraded && game.winner === game.awayTeam;
                           const homeWon = isGraded && game.winner === game.homeTeam;
                           const awayLogo = nflLogoUrl(game.awayTeam);
@@ -3914,7 +3919,7 @@ export default function App() {
                                     (isGraded ? (awayWon ? (selectedWinner === game.awayTeam ? 'winner' : '') : 'loser') : '')
                                   }
                                   onClick={() => isStraightPickemContest ? void onSelectStraightPickemTeam(game, game.awayTeam) : onDraftPickemTeam(game.id, game.awayTeam)}
-                                  disabled={isSavedLoading || isViewingContestParticipantEntry}
+                                  disabled={isSavedLoading || isViewingContestParticipantEntry || isLocked}
                                 >
                                   {awayLogo ? <img className="nflPickTeamLogo" src={awayLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
                                   <span className="nflPickTeamName">{game.awayTeam}</span>
@@ -3930,7 +3935,7 @@ export default function App() {
                                     (isGraded ? (homeWon ? (selectedWinner === game.homeTeam ? 'winner' : '') : 'loser') : '')
                                   }
                                   onClick={() => isStraightPickemContest ? void onSelectStraightPickemTeam(game, game.homeTeam) : onDraftPickemTeam(game.id, game.homeTeam)}
-                                  disabled={isSavedLoading || isViewingContestParticipantEntry}
+                                  disabled={isSavedLoading || isViewingContestParticipantEntry || isLocked}
                                 >
                                   {homeLogo ? <img className="nflPickTeamLogo" src={homeLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
                                   <span className="nflPickTeamName">{game.homeTeam}</span>
