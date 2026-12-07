@@ -58,7 +58,7 @@ export const pool = useMemory
       connectionString: config.databaseUrl,
       ssl: useNoVerifySsl ? { rejectUnauthorized: false } : undefined,
       keepAlive: true,
-      max: 5,
+      max: 20,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 15000,
       statement_timeout: 0,
