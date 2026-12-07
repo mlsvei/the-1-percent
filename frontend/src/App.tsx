@@ -7,6 +7,7 @@ import {
   Game,
   Group,
   GroupPicksGrid,
+  GroupStreakPicksGrid,
   PublicGroupRow,
   GroupSearchRow,
   LeaderboardRow,
@@ -354,6 +355,7 @@ export default function App() {
   const [groupViewMode, setGroupViewMode] = useState<'results' | 'picks'>('results');
   const [groupPicksGrid, setGroupPicksGrid] = useState<GroupPicksGrid | null>(null);
   const [groupPicksWeek, setGroupPicksWeek] = useState<number | null>(null);
+  const [groupStreakPicksGrid, setGroupStreakPicksGrid] = useState<GroupStreakPicksGrid | null>(null);
   const [isGroupPicksLoading, setIsGroupPicksLoading] = useState(false);
   const [contestLeaderboards, setContestLeaderboards] = useState<Record<string, LeaderboardRow[]>>({});
   const [isContestLeaderboardsLoading, setIsContestLeaderboardsLoading] = useState(false);
@@ -2269,20 +2271,31 @@ export default function App() {
     setGroupViewMode('results');
     setGroupPicksGrid(null);
     setGroupPicksWeek(null);
+    setGroupStreakPicksGrid(null);
     setActiveTopPage('group-detail');
     setTimeout(() => scrollToSection('group-detail-page'), 0);
     await loadLeaderboard(groupId, contestId);
     if (statusMessage) setStatus(statusMessage);
   }
 
-  async function loadGroupPicksGrid(groupId: string, contestId: string, weekOverride?: number | null) {
+  async function loadGroupPicksGrid(groupId: string, contestId: string, weekOrDateOverride?: number | string | null) {
     if (!authToken || !groupId || !contestId) return;
     setError('');
     setIsGroupPicksLoading(true);
     try {
-      const data = await api.groupPicksGrid(authToken, groupId, contestId, weekOverride ?? null);
-      setGroupPicksGrid(data);
-      setGroupPicksWeek(data.week);
+      const contest = contests.find((c) => c.id === contestId);
+      if (contest?.type === 'STREAK') {
+        const dateOverride = typeof weekOrDateOverride === 'string' ? weekOrDateOverride : null;
+        const data = await api.groupStreakPicksGrid(authToken, groupId, contestId, dateOverride);
+        setGroupStreakPicksGrid(data);
+        setGroupPicksGrid(null);
+      } else {
+        const weekOverride = typeof weekOrDateOverride === 'number' ? weekOrDateOverride : null;
+        const data = await api.groupPicksGrid(authToken, groupId, contestId, weekOverride);
+        setGroupPicksGrid(data);
+        setGroupPicksWeek(data.week);
+        setGroupStreakPicksGrid(null);
+      }
     } catch (err) {
       handleAppError(err);
     } finally {
@@ -2754,7 +2767,7 @@ export default function App() {
                     className={groupViewMode === 'picks' ? 'ctaBtn' : 'secondary'}
                     onClick={() => {
                       setGroupViewMode('picks');
-                      if (!groupPicksGrid && selectedGroupId && selectedGroupContestId) {
+                      if (!groupPicksGrid && !groupStreakPicksGrid && selectedGroupId && selectedGroupContestId) {
                         void loadGroupPicksGrid(selectedGroupId, selectedGroupContestId);
                       }
                     }}
@@ -2981,6 +2994,78 @@ export default function App() {
                           ))}
                         </ul>
                       )}
+                    </div>
+                  ) : null}
+                </>
+              ) : selectedGroupContest?.type === 'STREAK' ? (
+                <>
+                  {groupStreakPicksGrid && groupStreakPicksGrid.dates.length > 0 ? (
+                    <div className="row gap groupPicksWeekRow">
+                      <p className="muted">Day</p>
+                      <select
+                        value={groupStreakPicksGrid.date ?? ''}
+                        onChange={(e) => {
+                          const nextDate = e.target.value;
+                          if (selectedGroupId && selectedGroupContestId) {
+                            void loadGroupPicksGrid(selectedGroupId, selectedGroupContestId, nextDate);
+                          }
+                        }}
+                      >
+                        {groupStreakPicksGrid.dates.map((date) => (
+                          <option key={date} value={date}>{easternDateTabLabel(`${date}T12:00:00-05:00`)}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+
+                  <p className="muted">Picks for a game stay hidden from other group members until that game locks and kicks off.</p>
+
+                  {isGroupPicksLoading ? <p className="muted">Loading group picks...</p> : null}
+                  {!isGroupPicksLoading && groupStreakPicksGrid && groupStreakPicksGrid.games.length === 0 ? (
+                    <p className="muted">No games to show for this day.</p>
+                  ) : null}
+                  {!isGroupPicksLoading && groupStreakPicksGrid && groupStreakPicksGrid.games.length > 0 ? (
+                    <div className="groupPicksGridWrap">
+                      <table className="groupPicksTable">
+                        <thead>
+                          <tr>
+                            <th className="groupPicksEntryCol">Group Entries</th>
+                            {groupStreakPicksGrid.games.map((game) => {
+                              const awayLogo = teamLogoUrlForSport(game.sport, game.awayTeam);
+                              const homeLogo = teamLogoUrlForSport(game.sport, game.homeTeam);
+                              return (
+                                <th key={game.id} className="groupPicksMatchupCol">
+                                  <div className="groupPicksMatchup">
+                                    {awayLogo ? <img src={awayLogo} alt={game.awayTeam} className="groupPicksLogo" /> : <span>{game.awayTeam}</span>}
+                                    <span className="groupPicksAt">@</span>
+                                    {homeLogo ? <img src={homeLogo} alt={game.homeTeam} className="groupPicksLogo" /> : <span>{game.homeTeam}</span>}
+                                  </div>
+                                </th>
+                              );
+                            })}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {groupStreakPicksGrid.rows.map((row) => (
+                            <tr key={row.userId} className={row.userId === userId ? 'groupPicksOwnRow' : undefined}>
+                              <td className="groupPicksEntryCol">
+                                <button type="button" className="contestNameLink" onClick={() => void onOpenUserStats(row.userId)}>{row.displayName}</button>
+                              </td>
+                              {groupStreakPicksGrid.games.map((game) => {
+                                const pick = row.picks[game.id];
+                                if (!pick) return <td key={game.id} className="groupPicksCell muted">—</td>;
+                                const label = pick.propLabel ? `${pick.selectedOptionLabel ?? pick.pickedWinner} - ${pick.propLabel}` : pick.pickedWinner;
+                                const logo = pick.propLabel ? null : teamLogoUrlForSport(game.sport, pick.pickedWinner);
+                                return (
+                                  <td key={game.id} className="groupPicksCell">
+                                    {logo ? <img src={logo} alt={label} className="groupPicksLogo" /> : <span>{label}</span>}
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   ) : null}
                 </>

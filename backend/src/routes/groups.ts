@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
 import { effectiveWeekFor } from './entries.js';
+import { hasGameLikelyStarted } from '../services/streak.js';
 import type { AuthenticatedRequest } from '../types.js';
 
 export const groupsRouter = Router();
@@ -398,6 +399,104 @@ groupsRouter.get('/groups/:groupId/picks-grid', requireUser, async (req: Authent
     res.status(404).json({ error: 'Contest not found' });
     return;
   }
+
+  if (contest.type === 'STREAK') {
+    const dateKeyOf = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(iso));
+
+    const allGamesResult = await query<{ id: string; startTime: string }>(
+      'select id, start_time as "startTime" from games where contest_id = $1',
+      [contestId]
+    );
+    const dates = Array.from(new Set(allGamesResult.rows.map((g) => dateKeyOf(g.startTime)))).sort();
+
+    const dateParam = typeof req.query.date === 'string' ? req.query.date : null;
+    let date = dateParam && dates.includes(dateParam) ? dateParam : null;
+    if (!date && dates.length > 0) {
+      const now = Date.now();
+      const datesWithUpcoming = new Set(
+        allGamesResult.rows.filter((g) => new Date(g.startTime).getTime() > now).map((g) => dateKeyOf(g.startTime))
+      );
+      date = dates.find((d) => datesWithUpcoming.has(d)) ?? dates[dates.length - 1];
+    }
+
+    const gamesResult = await query<{
+      id: string;
+      homeTeam: string;
+      awayTeam: string;
+      startTime: string;
+      status: string;
+      sport: string;
+    }>(
+      `select id, home_team as "homeTeam", away_team as "awayTeam", start_time as "startTime", status, sport
+         from games where contest_id = $1 order by start_time asc`,
+      [contestId]
+    );
+    const games = date ? gamesResult.rows.filter((g) => dateKeyOf(g.startTime) === date) : [];
+    const gameIds = games.map((g) => g.id);
+    const lockedGameIds = new Set(games.filter((g) => hasGameLikelyStarted(g.status, g.startTime)).map((g) => g.id));
+
+    const entriesResult = await query<{
+      userId: string;
+      displayName: string;
+      currentStreak: number;
+      bestStreak: number;
+      gameId: string | null;
+      pickedWinner: string | null;
+      propLabel: string | null;
+      optionAKey: string | null;
+      optionALabel: string | null;
+      optionBKey: string | null;
+      optionBLabel: string | null;
+    }>(
+      `select e.user_id as "userId", u.display_name as "displayName",
+              e.current_streak as "currentStreak", e.best_streak as "bestStreak",
+              sp.game_id as "gameId", sp.picked_winner as "pickedWinner",
+              p.label as "propLabel", p.option_a_key as "optionAKey", p.option_a_label as "optionALabel",
+              p.option_b_key as "optionBKey", p.option_b_label as "optionBLabel"
+         from entries e
+         join users u on u.id = e.user_id
+         join group_members gm on gm.user_id = e.user_id
+         left join streak_picks sp on sp.entry_id = e.id and sp.game_id = any($1::uuid[])
+         left join streak_props p on p.id = sp.prop_id
+        where gm.group_id = $2 and e.contest_id = $3`,
+      [gameIds, req.params.groupId, contestId]
+    );
+
+    const rowsByUser = new Map<string, {
+      userId: string;
+      displayName: string;
+      currentStreak: number;
+      bestStreak: number;
+      picks: Record<string, { pickedWinner: string; propLabel: string | null; selectedOptionLabel: string | null }>;
+    }>();
+    for (const row of entriesResult.rows) {
+      let entry = rowsByUser.get(row.userId);
+      if (!entry) {
+        entry = { userId: row.userId, displayName: row.displayName, currentStreak: row.currentStreak, bestStreak: row.bestStreak, picks: {} };
+        rowsByUser.set(row.userId, entry);
+      }
+      // Never reveal a pick for a game that hasn't locked/started yet - only
+      // populate it once hasGameLikelyStarted confirms kickoff has actually
+      // happened, so group members can't copy each other's active picks.
+      if (row.gameId && row.pickedWinner && lockedGameIds.has(row.gameId)) {
+        const selectedOptionLabel = row.optionAKey != null
+          ? (row.pickedWinner === row.optionAKey ? row.optionALabel : row.pickedWinner === row.optionBKey ? row.optionBLabel : null)
+          : null;
+        entry.picks[row.gameId] = { pickedWinner: row.pickedWinner, propLabel: row.propLabel, selectedOptionLabel };
+      }
+    }
+
+    res.json({
+      groupId: req.params.groupId,
+      contestId,
+      date,
+      dates,
+      games,
+      rows: Array.from(rowsByUser.values())
+    });
+    return;
+  }
+
   if (!contest.type.startsWith('PICKEM_')) {
     res.status(400).json({ error: 'Pick grids are only available for pick’em contests' });
     return;

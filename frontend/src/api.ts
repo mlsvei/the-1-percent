@@ -149,6 +149,32 @@ export type GroupPicksGrid = {
   rows: GroupPicksGridRow[];
 };
 
+export type GroupStreakPicksGridGame = {
+  id: string;
+  homeTeam: string;
+  awayTeam: string;
+  startTime: string;
+  status: string;
+  sport: string;
+};
+
+export type GroupStreakPicksGridRow = {
+  userId: string;
+  displayName: string;
+  currentStreak: number;
+  bestStreak: number;
+  picks: Record<string, { pickedWinner: string; propLabel: string | null; selectedOptionLabel: string | null }>;
+};
+
+export type GroupStreakPicksGrid = {
+  groupId: string;
+  contestId: string;
+  date: string | null;
+  dates: string[];
+  games: GroupStreakPicksGridGame[];
+  rows: GroupStreakPicksGridRow[];
+};
+
 export type PublicGroupRow = {
   id: string;
   contestId: string;
@@ -497,6 +523,15 @@ export const api = {
     const weekParam = typeof week === 'number' ? `&week=${encodeURIComponent(String(week))}` : '';
     return request<GroupPicksGrid>(
       `/groups/${groupId}/picks-grid?contestId=${encodeURIComponent(contestId)}${weekParam}`,
+      {},
+      userId
+    );
+  },
+
+  async groupStreakPicksGrid(userId: string, groupId: string, contestId: string, date?: string | null) {
+    const dateParam = date ? `&date=${encodeURIComponent(date)}` : '';
+    return request<GroupStreakPicksGrid>(
+      `/groups/${groupId}/picks-grid?contestId=${encodeURIComponent(contestId)}${dateParam}`,
       {},
       userId
     );
