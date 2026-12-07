@@ -442,6 +442,7 @@ groupsRouter.get('/groups/:groupId/picks-grid', requireUser, async (req: Authent
       bestStreak: number;
       gameId: string | null;
       pickedWinner: string | null;
+      pickStatus: string | null;
       propLabel: string | null;
       optionAKey: string | null;
       optionALabel: string | null;
@@ -450,7 +451,7 @@ groupsRouter.get('/groups/:groupId/picks-grid', requireUser, async (req: Authent
     }>(
       `select e.user_id as "userId", u.display_name as "displayName",
               e.current_streak as "currentStreak", e.best_streak as "bestStreak",
-              sp.game_id as "gameId", sp.picked_winner as "pickedWinner",
+              sp.game_id as "gameId", sp.picked_winner as "pickedWinner", sp.status as "pickStatus",
               p.label as "propLabel", p.option_a_key as "optionAKey", p.option_a_label as "optionALabel",
               p.option_b_key as "optionBKey", p.option_b_label as "optionBLabel"
          from entries e
@@ -467,7 +468,7 @@ groupsRouter.get('/groups/:groupId/picks-grid', requireUser, async (req: Authent
       displayName: string;
       currentStreak: number;
       bestStreak: number;
-      picks: Record<string, { pickedWinner: string; propLabel: string | null; selectedOptionLabel: string | null }>;
+      picks: Record<string, { pickedWinner: string; status: string; propLabel: string | null; selectedOptionLabel: string | null }>;
     }>();
     for (const row of entriesResult.rows) {
       let entry = rowsByUser.get(row.userId);
@@ -478,11 +479,11 @@ groupsRouter.get('/groups/:groupId/picks-grid', requireUser, async (req: Authent
       // Never reveal a pick for a game that hasn't locked/started yet - only
       // populate it once hasGameLikelyStarted confirms kickoff has actually
       // happened, so group members can't copy each other's active picks.
-      if (row.gameId && row.pickedWinner && lockedGameIds.has(row.gameId)) {
+      if (row.gameId && row.pickedWinner && row.pickStatus && lockedGameIds.has(row.gameId)) {
         const selectedOptionLabel = row.optionAKey != null
           ? (row.pickedWinner === row.optionAKey ? row.optionALabel : row.pickedWinner === row.optionBKey ? row.optionBLabel : null)
           : null;
-        entry.picks[row.gameId] = { pickedWinner: row.pickedWinner, propLabel: row.propLabel, selectedOptionLabel };
+        entry.picks[row.gameId] = { pickedWinner: row.pickedWinner, status: row.pickStatus, propLabel: row.propLabel, selectedOptionLabel };
       }
     }
 

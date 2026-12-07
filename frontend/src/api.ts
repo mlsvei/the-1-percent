@@ -163,7 +163,7 @@ export type GroupStreakPicksGridRow = {
   displayName: string;
   currentStreak: number;
   bestStreak: number;
-  picks: Record<string, { pickedWinner: string; propLabel: string | null; selectedOptionLabel: string | null }>;
+  picks: Record<string, { pickedWinner: string; status: string; propLabel: string | null; selectedOptionLabel: string | null }>;
 };
 
 export type GroupStreakPicksGrid = {

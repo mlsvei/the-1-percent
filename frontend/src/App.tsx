@@ -3056,8 +3056,9 @@ export default function App() {
                                 if (!pick) return <td key={game.id} className="groupPicksCell muted">—</td>;
                                 const label = pick.propLabel ? `${pick.selectedOptionLabel ?? pick.pickedWinner} - ${pick.propLabel}` : pick.pickedWinner;
                                 const logo = pick.propLabel ? null : teamLogoUrlForSport(game.sport, pick.pickedWinner);
+                                const resultClass = pick.status === 'WON' ? 'correct' : pick.status === 'LOST' || pick.status === 'FORFEITED' ? 'incorrect' : '';
                                 return (
-                                  <td key={game.id} className="groupPicksCell">
+                                  <td key={game.id} className={'groupPicksCell ' + resultClass}>
                                     {logo ? <img src={logo} alt={label} className="groupPicksLogo" /> : <span>{label}</span>}
                                   </td>
                                 );
