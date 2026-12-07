@@ -56,3 +56,16 @@ process.on('SIGINT', async () => {
   await pool.end();
   process.exit(0);
 });
+
+// A route's unguarded `await query(...)` rejecting (e.g. a unique constraint
+// violation) is an unhandled rejection, not something Express's error
+// middleware above ever sees - by default Node crashes the whole process on
+// one, taking every in-flight request down with it. Log instead of exiting
+// so one bad request can't take the backend offline for everyone else.
+process.on('unhandledRejection', (reason) => {
+  console.error('[unhandledRejection]', reason);
+});
+
+process.on('uncaughtException', (error) => {
+  console.error('[uncaughtException]', error);
+});

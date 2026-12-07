@@ -36,44 +36,48 @@ const joinPrivateGroupSchema = z.object({
   password: z.string().trim().min(1)
 });
 
-groupsRouter.post('/groups', requireUser, async (req: AuthenticatedRequest, res) => {
-  const parsed = createGroupSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.flatten() });
-    return;
+groupsRouter.post('/groups', requireUser, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const parsed = createGroupSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.flatten() });
+      return;
+    }
+
+    const contestResult = await query<{ id: string }>('select id from contests where id = $1', [parsed.data.contestId]);
+    if (!contestResult.rows[0]) {
+      res.status(404).json({ error: 'Contest not found' });
+      return;
+    }
+
+    const existingByName = await query<{ id: string }>(
+      `select g.id
+         from groups g
+         join group_contests gc on gc.group_id = g.id
+        where gc.contest_id = $1 and lower(g.name) = lower($2)
+        limit 1`,
+      [parsed.data.contestId, parsed.data.name]
+    );
+    if (existingByName.rows[0]) {
+      res.status(409).json({ error: 'A group with that name already exists for this contest' });
+      return;
+    }
+
+    const groupId = randomUUID();
+    const joinCode = parsed.data.visibility === 'PRIVATE' ? parsed.data.password!.trim() : null;
+
+    await query(
+      'insert into groups (id, owner_user_id, name, visibility, join_code) values ($1, $2, $3, $4, $5)',
+      [groupId, req.userId, parsed.data.name, parsed.data.visibility, joinCode]
+    );
+
+    await query('insert into group_members (group_id, user_id, role) values ($1, $2, $3)', [groupId, req.userId, 'OWNER']);
+    await query('insert into group_contests (group_id, contest_id) values ($1, $2)', [groupId, parsed.data.contestId]);
+
+    res.status(201).json({ id: groupId, contestId: parsed.data.contestId, name: parsed.data.name, visibility: parsed.data.visibility });
+  } catch (error) {
+    next(error);
   }
-
-  const contestResult = await query<{ id: string }>('select id from contests where id = $1', [parsed.data.contestId]);
-  if (!contestResult.rows[0]) {
-    res.status(404).json({ error: 'Contest not found' });
-    return;
-  }
-
-  const existingByName = await query<{ id: string }>(
-    `select g.id
-       from groups g
-       join group_contests gc on gc.group_id = g.id
-      where gc.contest_id = $1 and lower(g.name) = lower($2)
-      limit 1`,
-    [parsed.data.contestId, parsed.data.name]
-  );
-  if (existingByName.rows[0]) {
-    res.status(409).json({ error: 'A group with that name already exists for this contest' });
-    return;
-  }
-
-  const groupId = randomUUID();
-  const joinCode = parsed.data.visibility === 'PRIVATE' ? parsed.data.password!.trim() : null;
-
-  await query(
-    'insert into groups (id, owner_user_id, name, visibility, join_code) values ($1, $2, $3, $4, $5)',
-    [groupId, req.userId, parsed.data.name, parsed.data.visibility, joinCode]
-  );
-
-  await query('insert into group_members (group_id, user_id, role) values ($1, $2, $3)', [groupId, req.userId, 'OWNER']);
-  await query('insert into group_contests (group_id, contest_id) values ($1, $2)', [groupId, parsed.data.contestId]);
-
-  res.status(201).json({ id: groupId, contestId: parsed.data.contestId, name: parsed.data.name, visibility: parsed.data.visibility });
 });
 
 groupsRouter.get('/groups', requireUser, async (req: AuthenticatedRequest, res) => {
