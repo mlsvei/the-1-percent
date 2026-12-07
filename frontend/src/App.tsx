@@ -286,6 +286,7 @@ export default function App() {
 
   const [selectedContestId, setSelectedContestId] = useState('');
   const [contestPageId, setContestPageId] = useState('');
+  const [showMyGroupsPanel, setShowMyGroupsPanel] = useState(false);
   const [activeTopPage, setActiveTopPage] = useState<AppPage>('home');
   const [marchBracketZoom, setMarchBracketZoom] = useState(100);
   const [marchRegionView, setMarchRegionView] = useState<MarchRegionView>('WEST');
@@ -2350,6 +2351,7 @@ export default function App() {
     setActiveTopPage('contest');
     setSelectedGroupId('');
     setLeaderboardRows([]);
+    setShowMyGroupsPanel(false);
 
     const params = new URLSearchParams(window.location.search);
     params.set('contestId', contestId);
@@ -3613,6 +3615,7 @@ export default function App() {
                     <div className="row gap contestDetailActions">
                       <button type="button" className="ctaBtn ctaBtnLarge" onClick={primaryOnClick}>{primaryAction.label}</button>
                       <button type="button" className="secondary" onClick={() => openContestLeaderboard(selectedContest.id)}>Leaderboard</button>
+                      <button type="button" className="secondary" onClick={() => setShowMyGroupsPanel((prev) => !prev)}>My Groups</button>
                       {isContestCreator ? (
                         <button
                           type="button"
@@ -3623,6 +3626,28 @@ export default function App() {
                         </button>
                       ) : null}
                     </div>
+
+                    {showMyGroupsPanel ? (() => {
+                      const myContestGroups = groups.filter((group) => !!selectedContestId && group.contestId === selectedContestId);
+                      return (
+                        <section className="card lift" id="my-groups">
+                          <h3>My Groups</h3>
+                          {myContestGroups.length === 0 ? (
+                            <p className="muted">You haven't joined any groups for this contest yet.</p>
+                          ) : (
+                            <ul className="list">
+                              {myContestGroups.map((group) => (
+                                <li key={group.id}>
+                                  <strong>{group.name}</strong>
+                                  <span>{group.visibility} · {group.role}</span>
+                                  <button type="button" className="secondary" onClick={() => openGroupPage(group.id)}>Open Group</button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </section>
+                      );
+                    })() : null}
                   </section>
                 );
               })() : null}
@@ -4495,22 +4520,6 @@ export default function App() {
                 </section>
               ) : null}
 
-              {activeTopPage === 'contest' && contestPageId ? (
-                <>
-                  <section className="card lift" id="my-groups">
-                    <h3>My Groups</h3>
-                    <ul className="list">
-                      {groups.filter((group) => !!selectedContestId && group.contestId === selectedContestId).map((group) => (
-                        <li key={group.id}>
-                          <strong>{group.name}</strong>
-                          <span>{group.visibility} · {group.role}</span>
-                          <button type="button" className="secondary" onClick={() => openGroupPage(group.id)}>Open Group</button>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                </>
-              ) : null}
             </>
           )}
         </>
