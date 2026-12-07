@@ -310,6 +310,40 @@ groupsRouter.get('/groups/:groupId/leaderboard', requireUser, async (req: Authen
     return;
   }
 
+  const contestResult = await query<{ type: string }>('select type from contests where id = $1', [contestId]);
+  const contest = contestResult.rows[0];
+  if (!contest) {
+    res.status(404).json({ error: 'Contest not found' });
+    return;
+  }
+
+  if (contest.type === 'STREAK') {
+    const streakRows = await query<{
+      userId: string;
+      displayName: string;
+      currentStreak: number;
+      bestStreak: number;
+      wins: number;
+      submittedAt: string | null;
+    }>(
+      `select e.user_id as "userId", u.display_name as "displayName",
+              e.current_streak as "currentStreak", e.best_streak as "bestStreak",
+              coalesce(w.wins, 0) as "wins", e.submitted_at as "submittedAt"
+         from entries e
+         join users u on u.id = e.user_id
+         join group_members gm on gm.user_id = e.user_id
+         left join (
+           select entry_id, count(*)::int as wins from streak_picks where status = 'WON' group by entry_id
+         ) w on w.entry_id = e.id
+        where gm.group_id = $1 and e.contest_id = $2
+        order by e.best_streak desc, e.current_streak desc, e.submitted_at asc nulls last`,
+      [req.params.groupId, contestId]
+    );
+
+    res.json({ groupId: req.params.groupId, contestId, leaderboard: streakRows.rows });
+    return;
+  }
+
   const rows = await query<{
     userId: string;
     displayName: string;

@@ -486,7 +486,7 @@ export const api = {
   },
 
   async groupLeaderboard(userId: string, groupId: string, contestId: string) {
-    return request<{ leaderboard: Array<{ userId: string; displayName: string; totalPoints: number }> }>(
+    return request<{ leaderboard: LeaderboardRow[] }>(
       `/groups/${groupId}/leaderboard?contestId=${encodeURIComponent(contestId)}`,
       {},
       userId

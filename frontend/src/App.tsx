@@ -348,7 +348,7 @@ export default function App() {
 
   const [selectedGroupId, setSelectedGroupId] = useState('');
   const [selectedGroupContestId, setSelectedGroupContestId] = useState('');
-  const [leaderboardRows, setLeaderboardRows] = useState<Array<{ userId: string; displayName: string; totalPoints: number }>>([]);
+  const [leaderboardRows, setLeaderboardRows] = useState<LeaderboardRow[]>([]);
   const [isGroupLeaderboardLoading, setIsGroupLeaderboardLoading] = useState(false);
   const [groupViewMode, setGroupViewMode] = useState<'results' | 'picks'>('results');
   const [groupPicksGrid, setGroupPicksGrid] = useState<GroupPicksGrid | null>(null);
@@ -2770,7 +2770,95 @@ export default function App() {
                   ) : null}
                   {leaderboardRows.length > 0 ? (
                     <>
-                      {(() => {
+                      {selectedGroupContest?.type === 'STREAK' ? (() => {
+                        const contestRowsForPercentile = selectedGroupContestId ? (contestLeaderboards[selectedGroupContestId] ?? []) : [];
+                        const sortKey = streakLeaderboardSort.key;
+                        const sortDir = streakLeaderboardSort.dir;
+                        const sortedRows = [...leaderboardRows].sort((a, b) => {
+                          const av = sortKey === 'current' ? a.currentStreak ?? 0 : sortKey === 'best' ? a.bestStreak ?? 0 : a.wins ?? 0;
+                          const bv = sortKey === 'current' ? b.currentStreak ?? 0 : sortKey === 'best' ? b.bestStreak ?? 0 : b.wins ?? 0;
+                          return sortDir === 'desc' ? bv - av : av - bv;
+                        });
+                        const sortArrow = (key: 'current' | 'best' | 'wins') => (sortKey === key ? (sortDir === 'desc' ? ' ▼' : ' ▲') : '');
+                        const ownIndex = sortedRows.findIndex((row) => row.userId === userId);
+                        const ownRow = ownIndex >= 0 ? sortedRows[ownIndex] : null;
+                        const renderStreakGroupRow = (row: (typeof sortedRows)[number], rank: number, isYou: boolean) => {
+                          const isTopOneStreak = isTopOnePercentStreakEntry(contestRowsForPercentile, row);
+                          const isTopOneWins = isTopOnePercentWinsEntry(contestRowsForPercentile, row);
+                          const longestPercentile = streakPercentile(contestRowsForPercentile, row);
+                          const winPercentile = winsPercentile(contestRowsForPercentile, row);
+                          return (
+                            <li key={`${row.userId}${isYou ? '-you' : ''}`} className={'leaderboardRow' + (isYou ? ' isYourEntry' : '')}>
+                              <span className="leaderboardRank">{rank}</span>
+                              <div className="leaderboardEntryBody">
+                                <div className="leaderboardNameCell">
+                                  <button
+                                    type="button"
+                                    className="contestNameLink"
+                                    onClick={() => {
+                                      if (!selectedGroupContestId) return;
+                                      onLeaderboardNameClick(selectedGroupContestId, row.userId);
+                                    }}
+                                  >
+                                    {row.displayName}
+                                  </button>
+                                  {isYou ? <span className="leaderboardYouTag">You</span> : null}
+                                  {isTopOneStreak ? (
+                                    <img
+                                      src="/logo-the-1-percent.png"
+                                      alt="Top 1%"
+                                      title="Top 1% - Longest Streak"
+                                      className="leaderboardTopOneLogo"
+                                    />
+                                  ) : null}
+                                  {isTopOneWins ? (
+                                    <img
+                                      src="/logo-the-1-percent.png"
+                                      alt="Top 1%"
+                                      title="Top 1% - Wins"
+                                      className="leaderboardTopOneLogo"
+                                    />
+                                  ) : null}
+                                  <button type="button" className="secondary miniBtn" onClick={() => void onOpenUserStats(row.userId)}>Stats</button>
+                                </div>
+                                <div className="leaderboardMeta">
+                                  <span className="leaderboardPercentile">{row.currentStreak ?? 0}</span>
+                                  <span className="leaderboardPoints">{row.bestStreak ?? 0}</span>
+                                  <span className="leaderboardStreakPct">{longestPercentile.toFixed(1)}%</span>
+                                  <span className="leaderboardWins">{row.wins ?? 0}</span>
+                                  <span className="leaderboardWinsPct">{winPercentile.toFixed(1)}%</span>
+                                </div>
+                              </div>
+                            </li>
+                          );
+                        };
+                        return (
+                          <div className="leaderboardScrollWrap">
+                            <div className="leaderboardHeader">
+                              <span>Rank</span>
+                              <span>User</span>
+                              <span className="leaderboardHeaderMeta">
+                                <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('current')}>Current{sortArrow('current')}</button>
+                                <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('best')}>Longest{sortArrow('best')}</button>
+                                <span className="leaderboardPctHeader">Longest %</span>
+                                <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('wins')}>Wins{sortArrow('wins')}</button>
+                                <span className="leaderboardPctHeader">Wins %</span>
+                              </span>
+                            </div>
+                            {ownRow ? (
+                              <>
+                                <div className="leaderboardYourEntryLabel">Your Entry</div>
+                                <ol className="list leaderboardList leaderboardYourEntryList">
+                                  {renderStreakGroupRow(ownRow, ownIndex + 1, true)}
+                                </ol>
+                              </>
+                            ) : null}
+                            <ol className="list leaderboardList">
+                              {sortedRows.map((row, index) => renderStreakGroupRow(row, index + 1, row.userId === userId))}
+                            </ol>
+                          </div>
+                        );
+                      })() : (() => {
                         const contestRowsForPercentile = selectedGroupContestId ? (contestLeaderboards[selectedGroupContestId] ?? []) : [];
                         const ownGroupIndex = leaderboardRows.findIndex((row) => row.userId === userId);
                         const ownGroupRow = ownGroupIndex >= 0 ? leaderboardRows[ownGroupIndex] : null;
@@ -2818,7 +2906,6 @@ export default function App() {
                           );
                         };
                         return (
-                          <>
                       <div className="leaderboardScrollWrap">
                       <div className="leaderboardHeader">
                         <span>Rank</span>
@@ -2837,7 +2924,6 @@ export default function App() {
                       {leaderboardRows.map((row, index) => renderGroupRow(row, index, row.userId === userId))}
                     </ol>
                       </div>
-                          </>
                         );
                       })()}
                     </>
