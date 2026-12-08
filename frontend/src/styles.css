@@ -387,6 +387,11 @@ td {
   color: var(--ink-soft);
 }
 
+.entryOwnerLine {
+  color: var(--gold-bright);
+  font-weight: 600;
+}
+
 .statusBar {
   position: fixed;
   bottom: 10px;

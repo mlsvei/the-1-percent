@@ -3605,7 +3605,7 @@ export default function App() {
                       <div>
                         <span className={'statusPill statusPill-' + selectedContest.status.toLowerCase()}>{selectedContest.status}</span>
                         <h2>{selectedContest.name}</h2>
-                        {displayedEntryName ? <p className="muted entryOwnerLine">{displayedEntryName}'s Entry</p> : null}
+                        {displayedEntryName ? <p className="entryOwnerLine">{displayedEntryName}'s Entry</p> : null}
                         <p className="muted">{contestTypeLabel(selectedContest)}{lockLabel ? ` · ${timingVerb} ${lockLabel}${lockCountdown ? ` (${lockCountdown})` : ''}` : ''}</p>
                         {nextGameLockIso ? (
                           <p className="firstGameLockLine">Next game locks in <LiveCountdown targetIso={nextGameLockIso} /></p>
