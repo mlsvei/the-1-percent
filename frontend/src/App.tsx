@@ -635,6 +635,12 @@ export default function App() {
     [contestViewEntry, selectedContestId]
   );
 
+  const viewedStreakPicksByGame = useMemo(() => {
+    if (!isViewingContestParticipantEntry || !isStreakContest) return new Map<string, ParticipantEntryStreakPick>();
+    const picks = (contestViewEntry?.picks as ParticipantEntryStreakPick[] | undefined) ?? [];
+    return new Map(picks.map((pick) => [pick.gameId, pick]));
+  }, [isViewingContestParticipantEntry, isStreakContest, contestViewEntry]);
+
   function formatStatusTimestamp(value: string | null | undefined): string {
     if (!value) return 'Never';
     return new Date(value).toLocaleString();
@@ -3667,17 +3673,17 @@ export default function App() {
                       <div className="entryStatsBar">
                         <div className="entryStat">
                           <span className="entryStatLabel">Current Streak</span>
-                          <span className="entryStatValue">{streakState?.currentStreak ?? 0}</span>
+                          <span className="entryStatValue">{(isViewingContestParticipantEntry ? contestViewEntry?.entry.currentStreak : streakState?.currentStreak) ?? 0}</span>
                         </div>
                         <span className="entryStatDivider" aria-hidden="true" />
                         <div className="entryStat">
                           <span className="entryStatLabel">Best Streak</span>
-                          <span className="entryStatValue">{streakState?.bestStreak ?? 0}</span>
+                          <span className="entryStatValue">{(isViewingContestParticipantEntry ? contestViewEntry?.entry.bestStreak : streakState?.bestStreak) ?? 0}</span>
                         </div>
                         <span className="entryStatDivider" aria-hidden="true" />
                         <div className="entryStat">
                           <span className="entryStatLabel">Wins</span>
-                          <span className="entryStatValue">{streakState?.wins ?? 0}</span>
+                          <span className="entryStatValue">{(isViewingContestParticipantEntry ? contestViewEntry?.entry.wins : streakState?.wins) ?? 0}</span>
                         </div>
                       </div>
                     ) : (
@@ -4278,35 +4284,15 @@ export default function App() {
                   {!isGamesLoading && isStreakContest ? (
                     <section className="streakBoard">
                       {isViewingContestParticipantEntry ? (
-                        <>
-                          <h4>{contestViewEntry?.entry.displayName}'s Picks</h4>
-                          {((contestViewEntry?.picks as ParticipantEntryStreakPick[] | undefined) ?? []).length === 0 ? (
-                            <p className="muted">No picks revealed yet - picks appear here once that game has started.</p>
-                          ) : (
-                            <ol className="list">
-                              {((contestViewEntry?.picks as ParticipantEntryStreakPick[] | undefined) ?? []).map((pick) => (
-                                <li key={pick.gameId}>
-                                  <span>
-                                    {pick.propLabel
-                                      ? `${pick.selectedOptionLabel} - ${pick.propLabel}`
-                                      : `${pick.pickedWinner} (${pick.awayTeam} @ ${pick.homeTeam})`}
-                                  </span>
-                                  <span className={pick.status === 'WON' ? 'saveCheck' : pick.status === 'LOST' || pick.status === 'FORFEITED' ? 'saveMiss' : 'muted'}>
-                                    {pick.status}
-                                  </span>
-                                </li>
-                              ))}
-                            </ol>
-                          )}
-                        </>
+                        <h4>{contestViewEntry?.entry.displayName}'s Picks</h4>
                       ) : (
-                        <>
-                      <p className="muted streakGradingNote">
-                        Once a game goes final, please allow a maximum of five minutes for the game to be graded. Thank you for your patience.
-                      </p>
+                        <p className="muted streakGradingNote">
+                          Once a game goes final, please allow a maximum of five minutes for the game to be graded. Thank you for your patience.
+                        </p>
+                      )}
                       {isStreakLoading ? <p className="muted">Loading your streak...</p> : null}
 
-                      {!isStreakLoading && streakState?.activePick ? (
+                      {!isStreakLoading && !isViewingContestParticipantEntry && streakState?.activePick ? (
                         <article className="card streakActivePick">
                           <h4>Your Active Pick</h4>
                           {streakState.activePick.propId ? (
@@ -4378,7 +4364,7 @@ export default function App() {
                               const gameProp = streakProps.find((prop) => prop.gameId === game.id);
                               const awayLogo = teamLogoUrlForSport(game.sport, game.awayTeam);
                               const homeLogo = teamLogoUrlForSport(game.sport, game.homeTeam);
-                              const activePick = streakState?.activePick;
+                              const activePick = isViewingContestParticipantEntry ? undefined : streakState?.activePick;
                               const activePickStarted = activePick ? hasGameActuallyStarted(activePick.gameStatus, activePick.startTime, nowMs) : false;
                               const pickDisabled = isViewingContestParticipantEntry || (Boolean(activePick) && activePickStarted);
                               const isActiveGame = activePick?.gameId === game.id;
@@ -4386,7 +4372,12 @@ export default function App() {
                               const statusLower = game.status.toLowerCase();
                               const isGraded = Boolean(game.winner) || statusLower.includes('final') || statusLower.includes('complete') || statusLower.startsWith('ft');
                               const statusLabel = isGraded ? 'FINAL' : hasStarted ? 'LIVE' : `${fmtDateEastern(game.startTime)} ET`;
-                              const myPick = streakState?.history.find((pick) => pick.gameId === game.id);
+                              const myPick = isViewingContestParticipantEntry
+                                ? viewedStreakPicksByGame.get(game.id)
+                                : streakState?.history.find((pick) => pick.gameId === game.id);
+                              const myPickLabel = isViewingContestParticipantEntry
+                                ? `${contestViewEntry?.entry.displayName}'s pick`
+                                : 'Your pick';
                               const myPickClass =
                                 myPick?.status === 'WON'
                                   ? 'myPickCorrect'
@@ -4444,7 +4435,7 @@ export default function App() {
                                           ) : null}
                                           {myPick ? (
                                             <p className={'streakMyPickNote ' + myPickClass}>
-                                              Your pick: {myPick.selectedOptionLabel} - {myPick.status}
+                                              {myPickLabel}: {myPick.selectedOptionLabel} - {myPick.status}
                                             </p>
                                           ) : null}
                                           {isActiveGame ? (
@@ -4530,7 +4521,7 @@ export default function App() {
                                         ) : null}
                                         {myPick ? (
                                           <p className={'streakMyPickNote ' + myPickClass}>
-                                            Your pick: {myPick.pickedWinner} - {myPick.status}
+                                            {myPickLabel}: {myPick.pickedWinner} - {myPick.status}
                                           </p>
                                         ) : null}
                                         {isActiveGame ? (
@@ -4582,7 +4573,7 @@ export default function App() {
                         </>
                       ) : null}
 
-                      {streakState && streakState.history.length > 0 ? (
+                      {!isViewingContestParticipantEntry && streakState && streakState.history.length > 0 ? (
                         <details className="collapsibleCard">
                           <summary><h4>Recent Picks</h4></summary>
                           <ol className="list">
@@ -4601,8 +4592,6 @@ export default function App() {
                           </ol>
                         </details>
                       ) : null}
-                        </>
-                      )}
                     </section>
                   ) : null}
 

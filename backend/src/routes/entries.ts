@@ -280,13 +280,17 @@ entriesRouter.get('/contests/:contestId/users/:targetUserId/entry', requireUser,
     displayName: string;
     submittedAt: string;
     totalPoints: number;
+    currentStreak: number;
+    bestStreak: number;
   }>(
     `select e.id,
             e.contest_id as "contestId",
             e.user_id as "userId",
             u.display_name as "displayName",
             e.submitted_at as "submittedAt",
-            e.total_points as "totalPoints"
+            e.total_points as "totalPoints",
+            e.current_streak as "currentStreak",
+            e.best_streak as "bestStreak"
      from entries e
      join users u on u.id = e.user_id
      where e.contest_id = $1 and e.user_id = $2
@@ -317,6 +321,11 @@ entriesRouter.get('/contests/:contestId/users/:targetUserId/entry', requireUser,
   const tiebreaker = tiebreakers[0] ?? null;
 
   if (contest.type === 'STREAK') {
+    const winsResult = await query<{ count: string }>(
+      "select count(*) from streak_picks where entry_id = $1 and status = 'WON'",
+      [entry.id]
+    );
+
     const picksResult = await query<{
       gameId: string;
       pickedWinner: string;
@@ -374,7 +383,7 @@ entriesRouter.get('/contests/:contestId/users/:targetUserId/entry', requireUser,
     res.json({
       contestId: req.params.contestId,
       contestType: contest.type,
-      entry,
+      entry: { ...entry, wins: Number(winsResult.rows[0]?.count ?? 0) },
       picks,
       tiebreaker: null,
       tiebreakers: []

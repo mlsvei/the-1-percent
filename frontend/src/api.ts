@@ -319,6 +319,9 @@ export type ParticipantContestEntry = {
     displayName: string;
     submittedAt: string;
     totalPoints: number;
+    currentStreak?: number;
+    bestStreak?: number;
+    wins?: number;
   };
   picks: Array<ParticipantEntryPickemPick | ParticipantEntryBracketPick | ParticipantEntryStreakPick>;
   tiebreaker?: EntryTiebreaker | null;
