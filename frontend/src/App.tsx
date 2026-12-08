@@ -402,6 +402,7 @@ export default function App() {
     [contestLeaderboards, selectedContestId]
   );
   const displayedEntryUserId = contestViewEntry?.entry.userId ?? selectedEntry?.userId ?? '';
+  const displayedEntryName = contestViewEntry?.entry.displayName ?? (selectedEntry ? displayName : null);
   const displayedEntryPoints = contestViewEntry?.entry.totalPoints ?? selectedEntry?.totalPoints ?? 0;
   const displayedEntryRank = displayedEntryUserId
     ? rankForUserByPoints(selectedContestLeaderboardRows, displayedEntryUserId)
@@ -3604,6 +3605,7 @@ export default function App() {
                       <div>
                         <span className={'statusPill statusPill-' + selectedContest.status.toLowerCase()}>{selectedContest.status}</span>
                         <h2>{selectedContest.name}</h2>
+                        {displayedEntryName ? <p className="muted entryOwnerLine">{displayedEntryName}'s Entry</p> : null}
                         <p className="muted">{contestTypeLabel(selectedContest)}{lockLabel ? ` · ${timingVerb} ${lockLabel}${lockCountdown ? ` (${lockCountdown})` : ''}` : ''}</p>
                         {nextGameLockIso ? (
                           <p className="firstGameLockLine">Next game locks in <LiveCountdown targetIso={nextGameLockIso} /></p>
