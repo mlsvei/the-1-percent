@@ -15,6 +15,7 @@ import {
   ParticipantContestEntry,
   ParticipantEntryBracketPick,
   ParticipantEntryPickemPick,
+  ParticipantEntryStreakPick,
   UserStatsProfile
 } from './api';
 import {
@@ -4276,6 +4277,30 @@ export default function App() {
 
                   {!isGamesLoading && isStreakContest ? (
                     <section className="streakBoard">
+                      {isViewingContestParticipantEntry ? (
+                        <>
+                          <h4>{contestViewEntry?.entry.displayName}'s Picks</h4>
+                          {((contestViewEntry?.picks as ParticipantEntryStreakPick[] | undefined) ?? []).length === 0 ? (
+                            <p className="muted">No picks revealed yet - picks appear here once that game has started.</p>
+                          ) : (
+                            <ol className="list">
+                              {((contestViewEntry?.picks as ParticipantEntryStreakPick[] | undefined) ?? []).map((pick) => (
+                                <li key={pick.gameId}>
+                                  <span>
+                                    {pick.propLabel
+                                      ? `${pick.selectedOptionLabel} - ${pick.propLabel}`
+                                      : `${pick.pickedWinner} (${pick.awayTeam} @ ${pick.homeTeam})`}
+                                  </span>
+                                  <span className={pick.status === 'WON' ? 'saveCheck' : pick.status === 'LOST' || pick.status === 'FORFEITED' ? 'saveMiss' : 'muted'}>
+                                    {pick.status}
+                                  </span>
+                                </li>
+                              ))}
+                            </ol>
+                          )}
+                        </>
+                      ) : (
+                        <>
                       <p className="muted streakGradingNote">
                         Once a game goes final, please allow a maximum of five minutes for the game to be graded. Thank you for your patience.
                       </p>
@@ -4576,6 +4601,8 @@ export default function App() {
                           </ol>
                         </details>
                       ) : null}
+                        </>
+                      )}
                     </section>
                   ) : null}
 

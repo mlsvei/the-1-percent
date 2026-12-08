@@ -291,6 +291,17 @@ export type ParticipantEntryBracketPick = {
   pointsAwarded: number;
 };
 
+export type ParticipantEntryStreakPick = {
+  gameId: string;
+  pickedWinner: string;
+  status: string;
+  startTime: string;
+  homeTeam: string;
+  awayTeam: string;
+  propLabel: string | null;
+  selectedOptionLabel: string | null;
+};
+
 export type EntryTiebreaker = {
   week?: number;
   prompt: string;
@@ -309,7 +320,7 @@ export type ParticipantContestEntry = {
     submittedAt: string;
     totalPoints: number;
   };
-  picks: Array<ParticipantEntryPickemPick | ParticipantEntryBracketPick>;
+  picks: Array<ParticipantEntryPickemPick | ParticipantEntryBracketPick | ParticipantEntryStreakPick>;
   tiebreaker?: EntryTiebreaker | null;
   tiebreakers?: EntryTiebreaker[];
 };

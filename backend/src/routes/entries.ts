@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { refreshContestStatuses } from '../services/contest-status.js';
-import { ensureStreakSchema } from '../services/streak.js';
+import { ensureStreakSchema, hasGameLikelyStarted } from '../services/streak.js';
 import { requireUser } from '../middleware/require-user.js';
 import type { AuthenticatedRequest } from '../types.js';
 
@@ -251,7 +251,7 @@ entriesRouter.get('/contests/:contestId/users/:targetUserId/entry', requireUser,
 
   const contestResult = await query<{
     id: string;
-    type: 'PICKEM_NFL' | 'PICKEM_NBA' | 'PICKEM_NHL' | 'BRACKET_NCAAM';
+    type: 'PICKEM_NFL' | 'PICKEM_NBA' | 'PICKEM_NHL' | 'BRACKET_NCAAM' | 'STREAK';
     status: 'DRAFT' | 'OPEN' | 'LOCKED' | 'COMPLETE';
   }>(
     'select id, type, status from contests where id = $1',
@@ -265,10 +265,13 @@ entriesRouter.get('/contests/:contestId/users/:targetUserId/entry', requireUser,
   }
 
   const isOwnEntry = req.params.targetUserId === req.userId;
-  if (!isOwnEntry && contest.status !== 'LOCKED' && contest.status !== 'COMPLETE') {
+  const hasPerGameEmbargo = contest.type === 'PICKEM_NFL' || contest.type === 'PICKEM_NBA' || contest.type === 'PICKEM_NHL' || contest.type === 'STREAK';
+  const isContestLocked = contest.status === 'LOCKED' || contest.status === 'COMPLETE';
+  if (!isOwnEntry && !hasPerGameEmbargo && !isContestLocked) {
     res.status(403).json({ error: 'Participant entries become visible after contest lock.' });
     return;
   }
+  const revealTiebreaker = isOwnEntry || isContestLocked;
 
   const entryResult = await query<{
     id: string;
@@ -310,8 +313,74 @@ entriesRouter.get('/contests/:contestId/users/:targetUserId/entry', requireUser,
      order by week asc`,
     [entry.id]
   );
-  const tiebreakers = tiebreakerResult.rows;
+  const tiebreakers = revealTiebreaker ? tiebreakerResult.rows : [];
   const tiebreaker = tiebreakers[0] ?? null;
+
+  if (contest.type === 'STREAK') {
+    const picksResult = await query<{
+      gameId: string;
+      pickedWinner: string;
+      status: string;
+      startTime: string;
+      homeTeam: string;
+      awayTeam: string;
+      gameStatus: string;
+      propLabel: string | null;
+      optionAKey: string | null;
+      optionALabel: string | null;
+      optionBKey: string | null;
+      optionBLabel: string | null;
+    }>(
+      `select sp.game_id as "gameId",
+              sp.picked_winner as "pickedWinner",
+              sp.status as "status",
+              g.start_time as "startTime",
+              g.home_team as "homeTeam",
+              g.away_team as "awayTeam",
+              g.status as "gameStatus",
+              p.label as "propLabel",
+              p.option_a_key as "optionAKey",
+              p.option_a_label as "optionALabel",
+              p.option_b_key as "optionBKey",
+              p.option_b_label as "optionBLabel"
+       from streak_picks sp
+       join games g on g.id = sp.game_id
+       left join streak_props p on p.id = sp.prop_id
+       where sp.entry_id = $1
+       order by g.start_time asc`,
+      [entry.id]
+    );
+
+    const picks = picksResult.rows
+      .filter((row) => isOwnEntry || hasGameLikelyStarted(row.gameStatus, row.startTime))
+      .map((row) => ({
+        gameId: row.gameId,
+        pickedWinner: row.pickedWinner,
+        status: row.status,
+        startTime: row.startTime,
+        homeTeam: row.homeTeam,
+        awayTeam: row.awayTeam,
+        propLabel: row.propLabel,
+        selectedOptionLabel:
+          row.optionAKey != null
+            ? row.pickedWinner === row.optionAKey
+              ? row.optionALabel
+              : row.pickedWinner === row.optionBKey
+                ? row.optionBLabel
+                : null
+            : null
+      }));
+
+    res.json({
+      contestId: req.params.contestId,
+      contestType: contest.type,
+      entry,
+      picks,
+      tiebreaker: null,
+      tiebreakers: []
+    });
+    return;
+  }
 
   if (contest.type === 'PICKEM_NFL' || contest.type === 'PICKEM_NBA' || contest.type === 'PICKEM_NHL') {
     const picksResult = await query<{
@@ -324,6 +393,7 @@ entriesRouter.get('/contests/:contestId/users/:targetUserId/entry', requireUser,
       awayTeam: string;
       startTime: string;
       week: number | null;
+      gameStatus: string;
     }>(
       `select p.game_id as "gameId",
               p.picked_winner as "pickedWinner",
@@ -333,7 +403,8 @@ entriesRouter.get('/contests/:contestId/users/:targetUserId/entry', requireUser,
               g.home_team as "homeTeam",
               g.away_team as "awayTeam",
               g.start_time as "startTime",
-              g.week as "week"
+              g.week as "week",
+              g.status as "gameStatus"
        from picks p
        join games g on g.id = p.game_id
        where p.entry_id = $1
@@ -341,11 +412,15 @@ entriesRouter.get('/contests/:contestId/users/:targetUserId/entry', requireUser,
       [entry.id]
     );
 
+    const picks = picksResult.rows
+      .filter((row) => isOwnEntry || hasGameLikelyStarted(row.gameStatus, row.startTime))
+      .map(({ gameStatus, ...pick }) => pick);
+
     res.json({
       contestId: req.params.contestId,
       contestType: contest.type,
       entry,
-      picks: picksResult.rows,
+      picks,
       tiebreaker,
       tiebreakers
     });
