@@ -103,6 +103,69 @@ export function hasGameLikelyStarted(status: string, startTimeIso: string): bool
   return true;
 }
 
+export type StreakLeaderboardPickStatus = 'NO_PICK' | 'PICK_MADE' | 'REVEALED';
+
+export type StreakLeaderboardActivePickRow = {
+  activePickId: string | null;
+  activePickedWinner: string | null;
+  activeGameStatus: string | null;
+  activeGameStartTime: string | null;
+  activeHomeTeam: string | null;
+  activeAwayTeam: string | null;
+  activeSport: string | null;
+  activeFavoriteTeam: string | null;
+  activePropLabel: string | null;
+  activeOptionAKey: string | null;
+  activeOptionALabel: string | null;
+  activeOptionBKey: string | null;
+  activeOptionBLabel: string | null;
+};
+
+export type StreakLeaderboardActivePick = {
+  pickedWinner: string;
+  homeTeam: string;
+  awayTeam: string;
+  sport: string;
+  favoriteTeam: string | null;
+  propLabel: string | null;
+  selectedOptionLabel: string | null;
+};
+
+// Drives the "No Pick Selected" / "Pick Selected" / revealed-pick display on
+// the Streak leaderboards - a pick only becomes visible to other users once
+// its game has actually locked, same embargo rule as everywhere else picks
+// are shown to non-owners.
+export function buildStreakLeaderboardPickStatus(
+  row: StreakLeaderboardActivePickRow
+): { pickStatus: StreakLeaderboardPickStatus; activePick: StreakLeaderboardActivePick | null } {
+  if (!row.activePickId || row.activeGameStatus == null || row.activeGameStartTime == null) {
+    return { pickStatus: 'NO_PICK', activePick: null };
+  }
+  if (!hasGameLikelyStarted(row.activeGameStatus, row.activeGameStartTime)) {
+    return { pickStatus: 'PICK_MADE', activePick: null };
+  }
+  const selectedOptionLabel =
+    row.activeOptionAKey != null
+      ? row.activePickedWinner === row.activeOptionAKey
+        ? row.activeOptionALabel
+        : row.activePickedWinner === row.activeOptionBKey
+          ? row.activeOptionBLabel
+          : null
+      : null;
+  return {
+    pickStatus: 'REVEALED',
+    activePick: {
+      pickedWinner: row.activePickedWinner!,
+      homeTeam: row.activeHomeTeam!,
+      awayTeam: row.activeAwayTeam!,
+      sport: row.activeSport!,
+      favoriteTeam: row.activeFavoriteTeam,
+      propLabel: row.activePropLabel,
+      selectedOptionLabel
+    }
+  };
+}
+
 // Only NFL/NBA/NCAAM/Soccer games are reliably traceable back to a real ESPN
 // event id in this app's ingest (see game-ingest.ts/sportsdataio.ts) - NHL
 // never goes through ESPN, and NBA/NCAAM/Soccer silently fall back to a

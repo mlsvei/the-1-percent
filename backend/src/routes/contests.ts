@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { query } from '../db.js';
 import { gradeContest } from '../services/grading.js';
 import { ensureGamesWeekColumn, ensureGamesFavoriteColumn } from '../services/game-ingest.js';
-import { ensureStreakSchema } from '../services/streak.js';
+import { ensureStreakSchema, buildStreakLeaderboardPickStatus, type StreakLeaderboardActivePickRow } from '../services/streak.js';
 import { refreshContestStatuses } from '../services/contest-status.js';
 import { buildUpcomingSpotMatches } from '../services/cbb-spot-matcher.js';
 import { requireContestCreator } from '../middleware/require-contest-creator.js';
@@ -461,15 +461,25 @@ contestsRouter.get('/contests/:contestId/leaderboard', requireUser, async (req, 
       bestStreak: number;
       wins: number;
       submittedAt: string | null;
-    }>(
+    } & StreakLeaderboardActivePickRow>(
       `select e.user_id as "userId", u.display_name as "displayName",
               e.current_streak as "currentStreak", e.best_streak as "bestStreak",
-              coalesce(w.wins, 0) as "wins", e.submitted_at as "submittedAt"
+              coalesce(w.wins, 0) as "wins", e.submitted_at as "submittedAt",
+              sp.id as "activePickId", sp.picked_winner as "activePickedWinner",
+              g.status as "activeGameStatus", g.start_time as "activeGameStartTime",
+              g.home_team as "activeHomeTeam", g.away_team as "activeAwayTeam",
+              g.sport as "activeSport", g.favorite_team as "activeFavoriteTeam",
+              p.label as "activePropLabel",
+              p.option_a_key as "activeOptionAKey", p.option_a_label as "activeOptionALabel",
+              p.option_b_key as "activeOptionBKey", p.option_b_label as "activeOptionBLabel"
        from entries e
        join users u on u.id = e.user_id
        left join (
          select entry_id, count(*)::int as wins from streak_picks where status = 'WON' group by entry_id
        ) w on w.entry_id = e.id
+       left join streak_picks sp on sp.entry_id = e.id and sp.status = 'ACTIVE'
+       left join games g on g.id = sp.game_id
+       left join streak_props p on p.id = sp.prop_id
        where e.contest_id = $1
        order by e.best_streak desc, e.current_streak desc, e.submitted_at asc nulls last`,
       [req.params.contestId]
@@ -479,7 +489,10 @@ contestsRouter.get('/contests/:contestId/leaderboard', requireUser, async (req, 
       contestId: req.params.contestId,
       contestName: contest.name,
       contestStatus: contest.status,
-      leaderboard: streakRows.rows
+      leaderboard: streakRows.rows.map(({ activePickId, activePickedWinner, activeGameStatus, activeGameStartTime, activeHomeTeam, activeAwayTeam, activeSport, activeFavoriteTeam, activePropLabel, activeOptionAKey, activeOptionALabel, activeOptionBKey, activeOptionBLabel, ...row }) => ({
+        ...row,
+        ...buildStreakLeaderboardPickStatus({ activePickId, activePickedWinner, activeGameStatus, activeGameStartTime, activeHomeTeam, activeAwayTeam, activeSport, activeFavoriteTeam, activePropLabel, activeOptionAKey, activeOptionALabel, activeOptionBKey, activeOptionBLabel })
+      }))
     });
     return;
   }

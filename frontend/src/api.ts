@@ -245,6 +245,16 @@ export type CbbSpotMatchesResponse = {
   games: CbbSpotMatchGame[];
 };
 
+export type StreakLeaderboardActivePick = {
+  pickedWinner: string;
+  homeTeam: string;
+  awayTeam: string;
+  sport: string;
+  favoriteTeam: string | null;
+  propLabel: string | null;
+  selectedOptionLabel: string | null;
+};
+
 export type LeaderboardRow = {
   userId: string;
   displayName: string;
@@ -254,6 +264,8 @@ export type LeaderboardRow = {
   losses: number;
   currentStreak?: number;
   bestStreak?: number;
+  pickStatus?: 'NO_PICK' | 'PICK_MADE' | 'REVEALED';
+  activePick?: StreakLeaderboardActivePick | null;
 };
 
 export type PickPercentageRow = {

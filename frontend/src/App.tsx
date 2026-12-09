@@ -38,7 +38,7 @@ import {
 import { renderBracketTeamIcon, renderUefaTeamIcon } from './lib/bracketIcons';
 import { MarchRegionView, MARCH_MADNESS_SEEDS, NCAAB_CONFERENCE_TEAMS } from './lib/marchMadness';
 import { nbaLogoUrl, nhlLogoUrl, nflLogoUrl } from './lib/teamAssets';
-import { ContestSportFilter, fmtDate, fmtDateEastern, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter } from './lib/format';
+import { ContestSportFilter, fmtDate, fmtDateEastern, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter, streakPickStatusText } from './lib/format';
 import {
   leaderboardDisplayName,
   rankFromPoints,
@@ -2814,7 +2814,7 @@ export default function App() {
                             <li key={`${row.userId}${isYou ? '-you' : ''}`} className={'leaderboardRow' + (isYou ? ' isYourEntry' : '')}>
                               <span className="leaderboardRank">{rank}</span>
                               <div className="leaderboardEntryBody">
-                                <div className="leaderboardNameCell">
+                                <div className="leaderboardNameCell streakNameCell">
                                   <button
                                     type="button"
                                     className="contestNameLink"
@@ -2844,6 +2844,9 @@ export default function App() {
                                   ) : null}
                                   <button type="button" className="secondary miniBtn" onClick={() => void onOpenUserStats(row.userId)}>Stats</button>
                                 </div>
+                                <span className={'leaderboardPickStatus ' + (row.pickStatus === 'REVEALED' ? 'revealed' : row.pickStatus === 'PICK_MADE' ? 'pickMade' : 'noPick')}>
+                                  {streakPickStatusText(row)}
+                                </span>
                                 <div className="leaderboardMeta">
                                   <span className="leaderboardPercentile">{row.currentStreak ?? 0}</span>
                                   <span className="leaderboardPoints">{row.bestStreak ?? 0}</span>
@@ -3318,7 +3321,7 @@ export default function App() {
                           <li key={`${contest.id}-${row.userId}${isYou ? '-you' : ''}`} className={'leaderboardRow' + (isYou ? ' isYourEntry' : '')}>
                             <span className="leaderboardRank">{rank}</span>
                             <div className="leaderboardEntryBody">
-                              <div className="leaderboardNameCell">
+                              <div className="leaderboardNameCell streakNameCell">
                                 <button type="button" className="contestNameLink" onClick={() => onLeaderboardNameClick(contest.id, row.userId)}>{leaderboardDisplayName(row)}</button>
                                 {isYou ? <span className="leaderboardYouTag">You</span> : null}
                                 {isTopOneStreak ? (
@@ -3339,6 +3342,9 @@ export default function App() {
                                 ) : null}
                                 <button type="button" className="secondary miniBtn" onClick={() => void onOpenUserStats(row.userId)}>Stats</button>
                               </div>
+                              <span className={'leaderboardPickStatus ' + (row.pickStatus === 'REVEALED' ? 'revealed' : row.pickStatus === 'PICK_MADE' ? 'pickMade' : 'noPick')}>
+                                {streakPickStatusText(row)}
+                              </span>
                               <div className="leaderboardMeta">
                                 <span className="leaderboardPercentile">{row.currentStreak ?? 0}</span>
                                 <span className="leaderboardPoints">{row.bestStreak ?? 0}</span>

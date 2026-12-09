@@ -1,4 +1,4 @@
-import type { Contest } from '../api';
+import type { Contest, LeaderboardRow } from '../api';
 
 export type ContestSportFilter = 'ALL' | 'Basketball' | 'Olympics' | 'Football' | 'Hockey' | 'Baseball' | 'Soccer';
 
@@ -69,6 +69,16 @@ export function hasGameActuallyStarted(status: string, startTime: string, nowMs:
     return false;
   }
   return true;
+}
+
+export function streakPickStatusText(row: Pick<LeaderboardRow, 'pickStatus' | 'activePick'>): string {
+  if (row.pickStatus === 'PICK_MADE') return 'Pick Selected';
+  if (row.pickStatus !== 'REVEALED' || !row.activePick) return 'No Pick Selected';
+  const pick = row.activePick;
+  if (pick.propLabel) return `${pick.selectedOptionLabel} - ${pick.propLabel}`;
+  const winOrTie =
+    pick.sport === 'SOCCER' && pick.favoriteTeam && pick.pickedWinner !== pick.favoriteTeam ? 'win or tie' : 'win';
+  return `${pick.pickedWinner} to ${winOrTie} (${pick.awayTeam} @ ${pick.homeTeam})`;
 }
 
 export function toLocalDateTimeValue(iso: string): string {

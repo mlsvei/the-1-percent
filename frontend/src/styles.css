@@ -1157,6 +1157,32 @@ td {
   font-weight: 700;
 }
 
+.leaderboardNameCell.streakNameCell {
+  flex: 0 1 auto;
+}
+
+.leaderboardPickStatus {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.leaderboardPickStatus.pickMade {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.leaderboardPickStatus.revealed {
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .leaderboardPctHeader {
   min-width: 56px;
   text-align: right;
