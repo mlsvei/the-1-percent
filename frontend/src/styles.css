@@ -544,7 +544,7 @@ td {
 
   .leaderboardScrollWrap .topOneGlobalList,
   .leaderboardScrollWrap .leaderboardHeader.topOneGlobalHeader {
-    min-width: 560px;
+    min-width: 640px;
   }
 
   .leaderboardList .leaderboardRow {
@@ -610,7 +610,7 @@ td {
 
   .topOneGlobalRow,
   .topOneGlobalHeader {
-    grid-template-columns: 24px 1fr auto auto !important;
+    grid-template-columns: 38px 1fr auto auto auto !important;
     gap: 8px;
   }
 }
@@ -1383,7 +1383,7 @@ td {
 
 .topOneGlobalHeader {
   display: grid;
-  grid-template-columns: 80px 1fr 180px;
+  grid-template-columns: 80px 1fr 100px 100px 110px;
   align-items: center;
   gap: 8px;
   padding: 6px 0;
@@ -1402,7 +1402,7 @@ td {
 
 .topOneGlobalRow {
   display: grid !important;
-  grid-template-columns: 80px 1fr 110px 110px;
+  grid-template-columns: 80px 1fr 100px 100px 110px;
   align-items: center;
   gap: 8px;
   padding: 12px 10px !important;
@@ -1419,15 +1419,6 @@ td {
   text-align: right;
   color: var(--ink);
   font-weight: 800;
-}
-
-.topOneGlobalHeader {
-  grid-template-columns: 80px 1fr 110px 110px !important;
-}
-
-.topOneGlobalHeader > span:nth-child(3),
-.topOneGlobalHeader > span:nth-child(4) {
-  text-align: right;
 }
 
 

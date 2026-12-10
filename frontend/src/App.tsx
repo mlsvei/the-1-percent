@@ -42,7 +42,6 @@ import { ContestSportFilter, fmtDate, fmtDateEastern, easternDateKey, easternDat
 import {
   leaderboardDisplayName,
   rankFromPoints,
-  rankFromTopOneAndTopTenCount,
   rankForUserByPoints,
   percentileFromRank,
   isTopOnePercentEntry,
@@ -299,6 +298,10 @@ export default function App() {
   const [selectedStreakDate, setSelectedStreakDate] = useState<string | null>(null);
   const [streakLeaderboardSort, setStreakLeaderboardSort] = useState<{ key: 'current' | 'best' | 'wins'; dir: 'asc' | 'desc' }>({
     key: 'best',
+    dir: 'desc'
+  });
+  const [topOneLeaderboardSort, setTopOneLeaderboardSort] = useState<{ key: 'topOne' | 'topTen' | 'contestsEntered'; dir: 'asc' | 'desc' }>({
+    key: 'topOne',
     dir: 'desc'
   });
   const [streakProps, setStreakProps] = useState<import('./api').StreakProp[]>([]);
@@ -1937,6 +1940,10 @@ export default function App() {
     setStreakLeaderboardSort((prev) => (prev.key === key ? { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: 'desc' }));
   }
 
+  function toggleTopOneLeaderboardSort(key: 'topOne' | 'topTen' | 'contestsEntered') {
+    setTopOneLeaderboardSort((prev) => (prev.key === key ? { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: 'desc' }));
+  }
+
   async function onSelectOlympicBracketTeam(gameSlot: string, round: number, pickedTeam: string) {
     if (!selectedContestId || isViewingContestParticipantEntry) return;
     setError('');
@@ -3262,10 +3269,17 @@ export default function App() {
                   <h3>Top 1% Finishes (All Contests)</h3>
                   {isTopOneAggregateLoading ? <p className="muted">Loading Top 1% leaderboard...</p> : null}
                   {!isTopOneAggregateLoading && topOneAggregateRows.length > 0 ? (() => {
-                    const ownTopOneIndex = topOneAggregateRows.findIndex((row) => row.userId === userId);
-                    const ownTopOneRow = ownTopOneIndex >= 0 ? topOneAggregateRows[ownTopOneIndex] : null;
-                    const renderTopOneRow = (row: (typeof topOneAggregateRows)[number], index: number, isYou: boolean) => {
-                      const rank = rankFromTopOneAndTopTenCount(topOneAggregateRows, index);
+                    const sortKey = topOneLeaderboardSort.key;
+                    const sortDir = topOneLeaderboardSort.dir;
+                    const sortedTopOneRows = [...topOneAggregateRows].sort((a, b) => {
+                      const av = sortKey === 'topOne' ? a.topOneCount : sortKey === 'topTen' ? a.topTenCount : a.contestsEntered;
+                      const bv = sortKey === 'topOne' ? b.topOneCount : sortKey === 'topTen' ? b.topTenCount : b.contestsEntered;
+                      return sortDir === 'desc' ? bv - av : av - bv;
+                    });
+                    const sortArrow = (key: 'topOne' | 'topTen' | 'contestsEntered') => (sortKey === key ? (sortDir === 'desc' ? ' ▼' : ' ▲') : '');
+                    const ownTopOneIndex = sortedTopOneRows.findIndex((row) => row.userId === userId);
+                    const ownTopOneRow = ownTopOneIndex >= 0 ? sortedTopOneRows[ownTopOneIndex] : null;
+                    const renderTopOneRow = (row: (typeof sortedTopOneRows)[number], rank: number, isYou: boolean) => {
                       return (
                         <li key={`${row.userId}${isYou ? '-you' : ''}`} className={'topOneGlobalRow' + (isYou ? ' isYourEntry' : '')}>
                           <span className="leaderboardRank">{rank}</span>
@@ -3276,6 +3290,7 @@ export default function App() {
                           </div>
                           <span className="topOneGlobalCount">{row.topOneCount}</span>
                           <span className="topOneGlobalCount">{row.topTenCount}</span>
+                          <span className="topOneGlobalCount">{row.contestsEntered}</span>
                         </li>
                       );
                     };
@@ -3284,19 +3299,20 @@ export default function App() {
                         <div className="leaderboardHeader topOneGlobalHeader">
                           <span>Rank</span>
                           <span>User</span>
-                          <span>Top 1%</span>
-                          <span>Top 10%</span>
+                          <button type="button" className="leaderboardSortBtn" onClick={() => toggleTopOneLeaderboardSort('topOne')}>Top 1%{sortArrow('topOne')}</button>
+                          <button type="button" className="leaderboardSortBtn" onClick={() => toggleTopOneLeaderboardSort('topTen')}>Top 10%{sortArrow('topTen')}</button>
+                          <button type="button" className="leaderboardSortBtn" onClick={() => toggleTopOneLeaderboardSort('contestsEntered')}>Contests{sortArrow('contestsEntered')}</button>
                         </div>
                         {ownTopOneRow ? (
                           <>
                             <div className="leaderboardYourEntryLabel">Your Entry</div>
                             <ol className="list topOneGlobalList leaderboardYourEntryList">
-                              {renderTopOneRow(ownTopOneRow, ownTopOneIndex, true)}
+                              {renderTopOneRow(ownTopOneRow, ownTopOneIndex + 1, true)}
                             </ol>
                           </>
                         ) : null}
                         <ol className="list topOneGlobalList">
-                          {topOneAggregateRows.map((row, index) => renderTopOneRow(row, index, row.userId === userId))}
+                          {sortedTopOneRows.map((row, index) => renderTopOneRow(row, index + 1, row.userId === userId))}
                         </ol>
                       </div>
                     );

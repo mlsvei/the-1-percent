@@ -669,7 +669,7 @@ contestsRouter.get('/leaderboards/top-one', requireUser, async (_req, res) => {
      join users u on u.id = en.user_id
      left join counts c on c.user_id = en.user_id
      left join counts_ten ct on ct.user_id = en.user_id
-     order by "topOneCount" desc, "topTenCount" desc, "contestsEntered" desc, "displayName" asc`
+     order by "topOneCount" desc, "topTenCount" desc, "contestsEntered" asc, "displayName" asc`
   );
 
   res.json({ leaderboard: rows.rows });
