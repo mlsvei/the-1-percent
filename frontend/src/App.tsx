@@ -42,7 +42,7 @@ import { ContestSportFilter, fmtDate, fmtDateEastern, easternDateKey, easternDat
 import {
   leaderboardDisplayName,
   rankFromPoints,
-  rankFromTopOneCount,
+  rankFromTopOneAndTopTenCount,
   rankForUserByPoints,
   percentileFromRank,
   isTopOnePercentEntry,
@@ -3265,7 +3265,7 @@ export default function App() {
                     const ownTopOneIndex = topOneAggregateRows.findIndex((row) => row.userId === userId);
                     const ownTopOneRow = ownTopOneIndex >= 0 ? topOneAggregateRows[ownTopOneIndex] : null;
                     const renderTopOneRow = (row: (typeof topOneAggregateRows)[number], index: number, isYou: boolean) => {
-                      const rank = rankFromTopOneCount(topOneAggregateRows, index);
+                      const rank = rankFromTopOneAndTopTenCount(topOneAggregateRows, index);
                       return (
                         <li key={`${row.userId}${isYou ? '-you' : ''}`} className={'topOneGlobalRow' + (isYou ? ' isYourEntry' : '')}>
                           <span className="leaderboardRank">{rank}</span>
@@ -3274,12 +3274,19 @@ export default function App() {
                             {isYou ? <span className="leaderboardYouTag">You</span> : null}
                             <button type="button" className="secondary miniBtn" onClick={() => void onOpenUserStats(row.userId)}>Stats</button>
                           </div>
-                          <span>{row.topOneCount}</span>
+                          <span className="topOneGlobalCount">{row.topOneCount}</span>
+                          <span className="topOneGlobalCount">{row.topTenCount}</span>
                         </li>
                       );
                     };
                     return (
                       <div className="leaderboardScrollWrap">
+                        <div className="leaderboardHeader topOneGlobalHeader">
+                          <span>Rank</span>
+                          <span>User</span>
+                          <span>Top 1%</span>
+                          <span>Top 10%</span>
+                        </div>
                         {ownTopOneRow ? (
                           <>
                             <div className="leaderboardYourEntryLabel">Your Entry</div>

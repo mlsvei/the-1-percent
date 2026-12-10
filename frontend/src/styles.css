@@ -542,8 +542,9 @@ td {
     min-width: 150px;
   }
 
-  .leaderboardScrollWrap .topOneGlobalList {
-    min-width: 480px;
+  .leaderboardScrollWrap .topOneGlobalList,
+  .leaderboardScrollWrap .leaderboardHeader.topOneGlobalHeader {
+    min-width: 560px;
   }
 
   .leaderboardList .leaderboardRow {
@@ -607,8 +608,9 @@ td {
     margin-left: 0;
   }
 
-  .topOneGlobalRow {
-    grid-template-columns: 24px 1fr auto !important;
+  .topOneGlobalRow,
+  .topOneGlobalHeader {
+    grid-template-columns: 24px 1fr auto auto !important;
     gap: 8px;
   }
 }
@@ -1400,7 +1402,7 @@ td {
 
 .topOneGlobalRow {
   display: grid !important;
-  grid-template-columns: 80px 1fr 180px;
+  grid-template-columns: 80px 1fr 110px 110px;
   align-items: center;
   gap: 8px;
   padding: 12px 10px !important;
@@ -1411,6 +1413,21 @@ td {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.topOneGlobalCount {
+  text-align: right;
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.topOneGlobalHeader {
+  grid-template-columns: 80px 1fr 110px 110px !important;
+}
+
+.topOneGlobalHeader > span:nth-child(3),
+.topOneGlobalHeader > span:nth-child(4) {
+  text-align: right;
 }
 
 

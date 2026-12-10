@@ -280,6 +280,7 @@ export type TopOneAggregateRow = {
   userId: string;
   displayName: string;
   topOneCount: number;
+  topTenCount: number;
   contestsEntered: number;
 };
 

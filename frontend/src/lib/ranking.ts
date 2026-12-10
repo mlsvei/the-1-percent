@@ -26,6 +26,21 @@ export function rankFromTopOneCount(rows: Array<{ topOneCount: number }>, index:
   return rank;
 }
 
+// Top 10% finishes break ties on Top 1% finishes, so two rows only share a
+// rank when both counts match - otherwise the higher Top 10% count ranks first.
+export function rankFromTopOneAndTopTenCount(rows: Array<{ topOneCount: number; topTenCount: number }>, index: number): number {
+  if (index === 0) return 1;
+  let rank = 1;
+  for (let i = 1; i <= index; i += 1) {
+    const prev = rows[i - 1];
+    const curr = rows[i];
+    if (curr.topOneCount < prev.topOneCount || (curr.topOneCount === prev.topOneCount && curr.topTenCount < prev.topTenCount)) {
+      rank = i + 1;
+    }
+  }
+  return rank;
+}
+
 export function rankForUserByPoints(rows: Array<{ userId: string; totalPoints: number }>, rowUserId: string): number | null {
   const index = rows.findIndex((row) => row.userId.trim().toLowerCase() === rowUserId.trim().toLowerCase());
   if (index < 0) return null;

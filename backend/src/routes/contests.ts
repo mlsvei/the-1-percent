@@ -600,6 +600,7 @@ contestsRouter.get('/leaderboards/top-one', requireUser, async (_req, res) => {
     userId: string;
     displayName: string;
     topOneCount: number;
+    topTenCount: number;
     contestsEntered: number;
   }>(
     `with entry_scores as (
@@ -616,27 +617,42 @@ contestsRouter.get('/leaderboards/top-one', requireUser, async (_req, res) => {
        from entry_scores
      ),
      cutoffs as (
-       select contest_id, greatest(1, ceil((n * 0.01)::numeric))::int as top_count
+       select contest_id,
+              greatest(1, ceil((n * 0.01)::numeric))::int as top_one_count_cutoff,
+              greatest(1, ceil((n * 0.10)::numeric))::int as top_ten_count_cutoff
        from ordered
        group by contest_id, n
      ),
      cutoff_points as (
-       select o.contest_id, min(o.score) as cutoff_score
+       select o.contest_id,
+              min(o.score) filter (where o.rn <= c.top_one_count_cutoff) as top_one_cutoff_score,
+              min(o.score) filter (where o.rn <= c.top_ten_count_cutoff) as top_ten_cutoff_score
        from ordered o
        join cutoffs c on c.contest_id = o.contest_id
-       where o.rn <= c.top_count
        group by o.contest_id
      ),
-     top_entries as (
+     top_one_entries as (
        select o.contest_id, o.user_id
        from ordered o
        join cutoff_points cp on cp.contest_id = o.contest_id
-       where o.score >= cp.cutoff_score
+       where o.score >= cp.top_one_cutoff_score
+       group by o.contest_id, o.user_id
+     ),
+     top_ten_entries as (
+       select o.contest_id, o.user_id
+       from ordered o
+       join cutoff_points cp on cp.contest_id = o.contest_id
+       where o.score >= cp.top_ten_cutoff_score
        group by o.contest_id, o.user_id
      ),
      counts as (
        select te.user_id, count(*)::int as top_one_count
-       from top_entries te
+       from top_one_entries te
+       group by te.user_id
+     ),
+     counts_ten as (
+       select te.user_id, count(*)::int as top_ten_count
+       from top_ten_entries te
        group by te.user_id
      ),
      entered as (
@@ -647,11 +663,13 @@ contestsRouter.get('/leaderboards/top-one', requireUser, async (_req, res) => {
      select u.id as "userId",
             u.display_name as "displayName",
             coalesce(c.top_one_count, 0)::int as "topOneCount",
+            coalesce(ct.top_ten_count, 0)::int as "topTenCount",
             en.contests_entered as "contestsEntered"
      from entered en
      join users u on u.id = en.user_id
      left join counts c on c.user_id = en.user_id
-     order by "topOneCount" desc, "contestsEntered" desc, "displayName" asc`
+     left join counts_ten ct on ct.user_id = en.user_id
+     order by "topOneCount" desc, "topTenCount" desc, "contestsEntered" desc, "displayName" asc`
   );
 
   res.json({ leaderboard: rows.rows });
