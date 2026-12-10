@@ -2516,7 +2516,7 @@ export default function App() {
           </div>
           <form onSubmit={onLogin} className="grid">
             {authMode === 'register' ? (
-              <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Display name" required />
+              <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Display name" maxLength={24} required />
             ) : null}
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" required />
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" required />
@@ -2859,7 +2859,7 @@ export default function App() {
                           );
                         };
                         return (
-                          <div className="leaderboardScrollWrap">
+                          <div className="leaderboardScrollWrap streakScrollWrap">
                             <div className="leaderboardHeader">
                               <span>Rank</span>
                               <span>User</span>
@@ -3357,7 +3357,7 @@ export default function App() {
                         );
                       };
                       return (
-                      <div className="leaderboardScrollWrap">
+                      <div className="leaderboardScrollWrap streakScrollWrap">
                         <div className="leaderboardHeader">
                           <span>Rank</span>
                           <span>User</span>

@@ -9,7 +9,7 @@ export const usersRouter = Router();
 
 const createUserSchema = z.object({
   email: z.string().email(),
-  displayName: z.string().min(1),
+  displayName: z.string().min(1).max(24, 'Display name must be 24 characters or fewer'),
   timezone: z.string().default('America/New_York')
 });
 

@@ -529,6 +529,19 @@ td {
     min-width: 680px;
   }
 
+  .leaderboardScrollWrap.streakScrollWrap .leaderboardHeader,
+  .leaderboardScrollWrap.streakScrollWrap .leaderboardList {
+    min-width: 820px;
+  }
+
+  .streakScrollWrap .leaderboardNameCell.streakNameCell {
+    min-width: 190px;
+  }
+
+  .streakScrollWrap .leaderboardPickStatus {
+    min-width: 150px;
+  }
+
   .leaderboardScrollWrap .topOneGlobalList {
     min-width: 480px;
   }

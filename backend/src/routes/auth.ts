@@ -11,7 +11,7 @@ export const authRouter = Router();
 const registerSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
-  displayName: z.string().min(1),
+  displayName: z.string().min(1).max(24, 'Display name must be 24 characters or fewer'),
   timezone: z.string().default('America/New_York')
 });
 
@@ -22,7 +22,7 @@ const loginSchema = z.object({
 
 const devLoginSchema = z.object({
   email: z.string().email(),
-  displayName: z.string().min(1),
+  displayName: z.string().min(1).max(24, 'Display name must be 24 characters or fewer'),
   timezone: z.string().default('America/New_York')
 });
 
