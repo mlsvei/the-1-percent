@@ -227,6 +227,10 @@ h3 {
   grid-template-columns: 2fr 2fr 1fr;
 }
 
+.groupsContestSelect {
+  margin-bottom: 16px;
+}
+
 input,
 select,
 button {

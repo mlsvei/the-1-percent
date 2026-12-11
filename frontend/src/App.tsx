@@ -2585,7 +2585,7 @@ export default function App() {
           ) : activeTopPage === 'groups' ? (
             <section className="card lift" id="groups-page">
               <h2>Groups</h2>
-              <div className="grid two">
+              <div className="grid two groupsContestSelect">
                 <p className="muted">Select contest</p>
                 <select
                   value={selectedGroupContestId}
