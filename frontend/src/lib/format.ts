@@ -6,6 +6,10 @@ export function fmtDate(iso: string): string {
   return new Date(iso).toLocaleString();
 }
 
+export function fmtMonthYear(iso: string): string {
+  return new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(new Date(iso));
+}
+
 export function fmtDateEastern(iso: string): string {
   return new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York',

@@ -359,9 +359,11 @@ export type UserStatsContestRow = {
   year: number;
   totalPoints: number;
   rank: number;
+  totalEntries: number;
   percentile: number;
   isWin: boolean;
   isTopOne: boolean;
+  isTopTen: boolean;
 };
 
 export type SystemDbHealth = {
@@ -390,13 +392,21 @@ export type SystemWorkerHealth = {
 export type UserStatsProfile = {
   userId: string;
   displayName: string;
+  memberSince: string;
   lifetime: {
     contestsEntered: number;
     contestsWon: number;
     topOneFinishes: number;
+    topTenFinishes: number;
     totalPoints: number;
     avgPercentile: number;
     bestPercentile: number;
+  };
+  streakLifetime: {
+    contestsEntered: number;
+    longestStreak: number;
+    wins: number;
+    losses: number;
   };
   byYear: UserStatsYearRow[];
   recentContests: UserStatsContestRow[];

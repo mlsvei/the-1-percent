@@ -31,9 +31,11 @@ type ContestUserMetric = {
   year: number;
   totalPoints: number;
   rank: number;
+  totalEntries: number;
   percentile: number;
   isWin: boolean;
   isTopOne: boolean;
+  isTopTen: boolean;
 };
 
 function rankFromPoints(rows: Array<{ totalPoints: number }>, index: number): number {
@@ -56,6 +58,12 @@ function percentileFromRank(totalEntries: number, rank: number): number {
 function topOneCutoffPoints(rows: Array<{ totalPoints: number }>): number {
   if (rows.length === 0) return Number.POSITIVE_INFINITY;
   const topCount = Math.max(1, Math.ceil(rows.length * 0.01));
+  return rows[Math.min(rows.length - 1, topCount - 1)].totalPoints;
+}
+
+function topTenCutoffPoints(rows: Array<{ totalPoints: number }>): number {
+  if (rows.length === 0) return Number.POSITIVE_INFINITY;
+  const topCount = Math.max(1, Math.ceil(rows.length * 0.1));
   return rows[Math.min(rows.length - 1, topCount - 1)].totalPoints;
 }
 
@@ -95,8 +103,8 @@ usersRouter.get('/users/:id', async (req, res) => {
 });
 
 usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedRequest, res) => {
-  const userResult = await query<{ id: string; displayName: string }>(
-    'select id, display_name as "displayName" from users where id = $1',
+  const userResult = await query<{ id: string; displayName: string; createdAt: string }>(
+    'select id, display_name as "displayName", created_at as "createdAt" from users where id = $1',
     [req.params.id]
   );
   const targetUser = userResult.rows[0];
@@ -137,7 +145,8 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
       return aSubmitted - bSubmitted;
     });
 
-    const topCutoff = topOneCutoffPoints(rows);
+    const topOneCutoff = topOneCutoffPoints(rows);
+    const topTenCutoff = topTenCutoffPoints(rows);
     const totalEntries = rows.length;
 
     for (let i = 0; i < rows.length; i += 1) {
@@ -156,9 +165,11 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
         year,
         totalPoints: row.totalPoints,
         rank,
+        totalEntries,
         percentile,
         isWin: rank === 1,
-        isTopOne: row.totalPoints >= topCutoff
+        isTopOne: row.totalPoints >= topOneCutoff,
+        isTopTen: row.totalPoints >= topTenCutoff
       });
     }
   }
@@ -167,6 +178,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
     contestsEntered: 0,
     contestsWon: 0,
     topOneFinishes: 0,
+    topTenFinishes: 0,
     totalPoints: 0,
     percentileSum: 0,
     bestPercentile: 0
@@ -182,6 +194,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
     lifetime.bestPercentile = Math.max(lifetime.bestPercentile, result.percentile);
     if (result.isWin) lifetime.contestsWon += 1;
     if (result.isTopOne) lifetime.topOneFinishes += 1;
+    if (result.isTopTen) lifetime.topTenFinishes += 1;
 
     const bucket = yearly.get(result.year) ?? makeAggregate();
     bucket.contestsEntered += 1;
@@ -212,16 +225,42 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
     .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt))
     .slice(0, 20);
 
+  const streakLifetimeResult = await query<{ contestsEntered: string; longestStreak: number; wins: number; losses: number }>(
+    `select count(e.id)::int as "contestsEntered",
+            coalesce(max(e.best_streak), 0) as "longestStreak",
+            coalesce(sum(w.wins), 0)::int as wins,
+            coalesce(sum(w.losses), 0)::int as losses
+     from entries e
+     join contests c on c.id = e.contest_id and c.type = 'STREAK'
+     left join (
+       select entry_id,
+              count(*) filter (where status = 'WON')::int as wins,
+              count(*) filter (where status = 'LOST')::int as losses
+       from streak_picks group by entry_id
+     ) w on w.entry_id = e.id
+     where e.user_id = $1`,
+    [targetUser.id]
+  );
+  const streakLifetimeRow = streakLifetimeResult.rows[0];
+
   res.json({
     userId: targetUser.id,
     displayName: targetUser.displayName,
+    memberSince: targetUser.createdAt,
     lifetime: {
       contestsEntered: lifetime.contestsEntered,
       contestsWon: lifetime.contestsWon,
       topOneFinishes: lifetime.topOneFinishes,
+      topTenFinishes: lifetime.topTenFinishes,
       totalPoints: lifetime.totalPoints,
       avgPercentile: lifetimeAvgPercentile,
       bestPercentile: lifetime.bestPercentile
+    },
+    streakLifetime: {
+      contestsEntered: Number(streakLifetimeRow?.contestsEntered ?? 0),
+      longestStreak: Number(streakLifetimeRow?.longestStreak ?? 0),
+      wins: Number(streakLifetimeRow?.wins ?? 0),
+      losses: Number(streakLifetimeRow?.losses ?? 0)
     },
     byYear,
     recentContests

@@ -38,7 +38,7 @@ import {
 import { renderBracketTeamIcon, renderUefaTeamIcon } from './lib/bracketIcons';
 import { MarchRegionView, MARCH_MADNESS_SEEDS, NCAAB_CONFERENCE_TEAMS } from './lib/marchMadness';
 import { nbaLogoUrl, nhlLogoUrl, nflLogoUrl } from './lib/teamAssets';
-import { ContestSportFilter, fmtDate, fmtDateEastern, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter, streakPickStatusText } from './lib/format';
+import { ContestSportFilter, fmtDate, fmtDateEastern, fmtMonthYear, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter, streakPickStatusText } from './lib/format';
 import {
   leaderboardDisplayName,
   rankFromPoints,
@@ -3180,17 +3180,30 @@ export default function App() {
                   <div className="row between gap">
                     <div>
                       <h2>{selectedUserStats.displayName} - User Stats</h2>
-                                          </div>
+                      <p className="muted">Member Since {fmtMonthYear(selectedUserStats.memberSince)}</p>
+                    </div>
                     <button type="button" className="secondary" onClick={closeUserStats}>Back</button>
                   </div>
 
+                  <h3>All Time Stats</h3>
                   <div className="statsGrid">
                     <article className="statsTile"><span className="muted">Contests Entered</span><strong>{selectedUserStats.lifetime.contestsEntered}</strong></article>
                     <article className="statsTile"><span className="muted">Contests Won</span><strong>{selectedUserStats.lifetime.contestsWon}</strong></article>
                     <article className="statsTile"><span className="muted">Top 1% Finishes</span><strong>{selectedUserStats.lifetime.topOneFinishes}</strong></article>
-                                        <article className="statsTile"><span className="muted">Avg Percentile</span><strong>{selectedUserStats.lifetime.avgPercentile.toFixed(2)}%</strong></article>
+                    <article className="statsTile"><span className="muted">Top 10% Finishes</span><strong>{selectedUserStats.lifetime.topTenFinishes}</strong></article>
+                    <article className="statsTile"><span className="muted">Avg Percentile</span><strong>{selectedUserStats.lifetime.avgPercentile.toFixed(2)}%</strong></article>
                     <article className="statsTile"><span className="muted">Best Percentile</span><strong>{selectedUserStats.lifetime.bestPercentile.toFixed(2)}%</strong></article>
                   </div>
+
+                  <h3>Streak for the Peak</h3>
+                  {selectedUserStats.streakLifetime.contestsEntered === 0 ? (
+                    <p className="muted">No Streak for the Peak contests entered yet.</p>
+                  ) : (
+                    <div className="statsGrid">
+                      <article className="statsTile"><span className="muted">Longest Streak</span><strong>{selectedUserStats.streakLifetime.longestStreak}</strong></article>
+                      <article className="statsTile"><span className="muted">Record</span><strong>{selectedUserStats.streakLifetime.wins}-{selectedUserStats.streakLifetime.losses}</strong></article>
+                    </div>
+                  )}
 
                   <h3>Yearly Stats</h3>
                   {selectedUserStats.byYear.length === 0 ? (
@@ -3214,27 +3227,29 @@ export default function App() {
                     </div>
                   )}
 
-                  <h3>Recent Contests</h3>
-                  {selectedUserStats.recentContests.length === 0 ? (
-                    <p className="muted">No contest history yet.</p>
-                  ) : (
-                    <div className="tableWrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Contest</th><th>Date</th><th>Status</th><th>Rank</th><th>Percentile</th><th>Points</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {selectedUserStats.recentContests.map((row) => (
-                            <tr key={row.contestId}>
-                              <td>{row.contestName}</td><td>{fmtDate(row.startsAt)}</td><td>{row.contestStatus}</td><td>{row.rank}</td><td>{row.percentile.toFixed(2)}%</td><td>{row.totalPoints}</td>
+                  <details className="collapsibleCard">
+                    <summary><h3>Recent Contests</h3></summary>
+                    {selectedUserStats.recentContests.length === 0 ? (
+                      <p className="muted">No contest history yet.</p>
+                    ) : (
+                      <div className="tableWrap">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Contest</th><th>Date</th><th>Status</th><th>Rank</th><th>Percentile</th><th>Points</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
+                          </thead>
+                          <tbody>
+                            {selectedUserStats.recentContests.map((row) => (
+                              <tr key={row.contestId}>
+                                <td>{row.contestName}</td><td>{fmtDate(row.startsAt)}</td><td>{row.contestStatus}</td><td>{row.rank} of {row.totalEntries}</td><td>{row.percentile.toFixed(2)}%</td><td>{row.totalPoints}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </details>
                 </>
               ) : null}
             </section>
