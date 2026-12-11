@@ -610,8 +610,13 @@ td {
 
   .topOneGlobalRow,
   .topOneGlobalHeader {
-    grid-template-columns: 38px 1fr auto auto auto !important;
-    gap: 8px;
+    grid-template-columns: 38px 1fr 64px 70px 78px !important;
+    gap: 6px;
+  }
+
+  .topOneGlobalHeader .leaderboardSortBtn {
+    white-space: nowrap;
+    min-width: 0;
   }
 }
 
