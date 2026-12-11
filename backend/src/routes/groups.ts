@@ -325,11 +325,12 @@ groupsRouter.get('/groups/:groupId/leaderboard', requireUser, async (req: Authen
       currentStreak: number;
       bestStreak: number;
       wins: number;
+      losses: number;
       submittedAt: string | null;
     } & StreakLeaderboardActivePickRow>(
       `select e.user_id as "userId", u.display_name as "displayName",
               e.current_streak as "currentStreak", e.best_streak as "bestStreak",
-              coalesce(w.wins, 0) as "wins", e.submitted_at as "submittedAt",
+              coalesce(w.wins, 0) as "wins", coalesce(w.losses, 0) as "losses", e.submitted_at as "submittedAt",
               sp.id as "activePickId", sp.picked_winner as "activePickedWinner",
               g.status as "activeGameStatus", g.start_time as "activeGameStartTime",
               g.home_team as "activeHomeTeam", g.away_team as "activeAwayTeam",
@@ -341,7 +342,10 @@ groupsRouter.get('/groups/:groupId/leaderboard', requireUser, async (req: Authen
          join users u on u.id = e.user_id
          join group_members gm on gm.user_id = e.user_id
          left join (
-           select entry_id, count(*)::int as wins from streak_picks where status = 'WON' group by entry_id
+           select entry_id,
+                  count(*) filter (where status = 'WON')::int as wins,
+                  count(*) filter (where status = 'LOST')::int as losses
+           from streak_picks group by entry_id
          ) w on w.entry_id = e.id
          left join streak_picks sp on sp.entry_id = e.id and sp.status = 'ACTIVE'
          left join games g on g.id = sp.game_id

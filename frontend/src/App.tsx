@@ -2858,7 +2858,7 @@ export default function App() {
                                   <span className="leaderboardPercentile">{row.currentStreak ?? 0}</span>
                                   <span className="leaderboardPoints">{row.bestStreak ?? 0}</span>
                                   <span className="leaderboardStreakPct">{longestPercentile.toFixed(1)}%</span>
-                                  <span className="leaderboardWins">{row.wins ?? 0}</span>
+                                  <span className="leaderboardWins">{(row.wins ?? 0)}-{(row.losses ?? 0)}</span>
                                   <span className="leaderboardWinsPct">{winPercentile.toFixed(1)}%</span>
                                 </div>
                               </div>
@@ -2874,7 +2874,7 @@ export default function App() {
                                 <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('current')}>Current{sortArrow('current')}</button>
                                 <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('best')}>Longest{sortArrow('best')}</button>
                                 <span className="leaderboardPctHeader">Longest %</span>
-                                <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('wins')}>Wins{sortArrow('wins')}</button>
+                                <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('wins')}>Record{sortArrow('wins')}</button>
                                 <span className="leaderboardPctHeader">Wins %</span>
                               </span>
                             </div>
@@ -3372,7 +3372,7 @@ export default function App() {
                                 <span className="leaderboardPercentile">{row.currentStreak ?? 0}</span>
                                 <span className="leaderboardPoints">{row.bestStreak ?? 0}</span>
                                 <span className="leaderboardStreakPct">{longestPercentile.toFixed(1)}%</span>
-                                <span className="leaderboardWins">{row.wins ?? 0}</span>
+                                <span className="leaderboardWins">{(row.wins ?? 0)}-{(row.losses ?? 0)}</span>
                                 <span className="leaderboardWinsPct">{winPercentile.toFixed(1)}%</span>
                               </div>
                             </div>
@@ -3388,7 +3388,7 @@ export default function App() {
                             <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('current')}>Current{sortArrow('current')}</button>
                             <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('best')}>Longest{sortArrow('best')}</button>
                             <span className="leaderboardPctHeader">Longest %</span>
-                            <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('wins')}>Wins{sortArrow('wins')}</button>
+                            <button type="button" className="leaderboardSortBtn" onClick={() => toggleStreakLeaderboardSort('wins')}>Record{sortArrow('wins')}</button>
                             <span className="leaderboardPctHeader">Wins %</span>
                           </span>
                         </div>
