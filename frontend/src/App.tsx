@@ -62,6 +62,28 @@ type BracketDraftRow = {
 type AppPage = 'home' | 'entries' | 'contest' | 'leaderboards' | 'groups' | 'group-detail' | 'user-stats' | 'profile';
 type StatsReturnPage = Exclude<AppPage, 'user-stats'>;
 
+// Read once at module load so the very first render already reflects the
+// refreshed URL - no page flashes to Home before correcting itself.
+function parseInitialPageState() {
+  const params = new URLSearchParams(window.location.search);
+  const contestId = params.get('contestId') ?? '';
+  const page = params.get('page') ?? '';
+  const groupId = params.get('groupId') ?? '';
+  const statsUserId = params.get('statsUserId') ?? '';
+
+  let initialPage: AppPage = 'home';
+  if (page === 'group-detail' && groupId && contestId) initialPage = 'group-detail';
+  else if (page === 'user-stats' && statsUserId) initialPage = 'user-stats';
+  else if (page === 'leaderboards') initialPage = 'leaderboards';
+  else if (page === 'groups') initialPage = 'groups';
+  else if (page === 'entries' || page === 'profile') initialPage = page;
+  else if (contestId) initialPage = 'contest';
+
+  return { initialPage, contestId, groupId, statsUserId };
+}
+
+const INITIAL_URL_STATE = parseInitialPageState();
+
 function teamLogoUrlForContestType(contestType: string, teamName: string): string | null {
   if (contestType === 'PICKEM_NFL') return nflLogoUrl(teamName);
   if (contestType === 'PICKEM_NBA') return nbaLogoUrl(teamName);
@@ -285,10 +307,10 @@ export default function App() {
   const [groups, setGroups] = useState<Group[]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
 
-  const [selectedContestId, setSelectedContestId] = useState('');
-  const [contestPageId, setContestPageId] = useState('');
+  const [selectedContestId, setSelectedContestId] = useState(INITIAL_URL_STATE.initialPage === 'contest' ? INITIAL_URL_STATE.contestId : '');
+  const [contestPageId, setContestPageId] = useState(INITIAL_URL_STATE.initialPage === 'contest' ? INITIAL_URL_STATE.contestId : '');
   const [showMyGroupsPanel, setShowMyGroupsPanel] = useState(false);
-  const [activeTopPage, setActiveTopPage] = useState<AppPage>('home');
+  const [activeTopPage, setActiveTopPage] = useState<AppPage>(INITIAL_URL_STATE.initialPage);
   const [marchBracketZoom, setMarchBracketZoom] = useState(100);
   const [marchRegionView, setMarchRegionView] = useState<MarchRegionView>('WEST');
   const [games, setGames] = useState<Game[]>([]);
@@ -352,8 +374,10 @@ export default function App() {
   const [databaseHealth, setDatabaseHealth] = useState<import('./api').SystemDbHealth | null>(null);
   const [workerHealth, setWorkerHealth] = useState<import('./api').SystemWorkerHealth | null>(null);
 
-  const [selectedGroupId, setSelectedGroupId] = useState('');
-  const [selectedGroupContestId, setSelectedGroupContestId] = useState('');
+  const [selectedGroupId, setSelectedGroupId] = useState(INITIAL_URL_STATE.initialPage === 'group-detail' ? INITIAL_URL_STATE.groupId : '');
+  const [selectedGroupContestId, setSelectedGroupContestId] = useState(
+    INITIAL_URL_STATE.initialPage === 'group-detail' || INITIAL_URL_STATE.initialPage === 'groups' ? INITIAL_URL_STATE.contestId : ''
+  );
   const [leaderboardRows, setLeaderboardRows] = useState<LeaderboardRow[]>([]);
   const [isGroupLeaderboardLoading, setIsGroupLeaderboardLoading] = useState(false);
   const [groupViewMode, setGroupViewMode] = useState<'results' | 'picks'>('results');
@@ -370,14 +394,16 @@ export default function App() {
   const [priorContestSportFilter, setPriorContestSportFilter] = useState<ContestSportFilter>('ALL');
   const [leaderboardSportFilter, setLeaderboardSportFilter] = useState<ContestSportFilter>('ALL');
   const [leaderboardYearFilter, setLeaderboardYearFilter] = useState('ALL');
-  const [selectedLeaderboardContestId, setSelectedLeaderboardContestId] = useState('');
+  const [selectedLeaderboardContestId, setSelectedLeaderboardContestId] = useState(
+    INITIAL_URL_STATE.initialPage === 'leaderboards' ? INITIAL_URL_STATE.contestId : ''
+  );
   const [leaderboardTopOneOnly, setLeaderboardTopOneOnly] = useState(false);
   const [selectedLeaderboardEntry, setSelectedLeaderboardEntry] = useState<ParticipantContestEntry | null>(null);
   const [leaderboardEntryContestId, setLeaderboardEntryContestId] = useState('');
   const [isLeaderboardEntryLoading, setIsLeaderboardEntryLoading] = useState(false);
   const [selectedUserStats, setSelectedUserStats] = useState<UserStatsProfile | null>(null);
   const [isUserStatsLoading, setIsUserStatsLoading] = useState(false);
-  const [statsUserId, setStatsUserId] = useState('');
+  const [statsUserId, setStatsUserId] = useState(INITIAL_URL_STATE.initialPage === 'user-stats' ? INITIAL_URL_STATE.statsUserId : '');
   const marchBracketScrollerRef = useRef<HTMLDivElement | null>(null);
   const [statsReturnPage, setStatsReturnPage] = useState<StatsReturnPage>('leaderboards');
   const [contestViewEntry, setContestViewEntry] = useState<ParticipantContestEntry | null>(null);
@@ -985,11 +1011,6 @@ export default function App() {
       setSelectedGroupId('');
       setLeaderboardRows([]);
 
-      const params = new URLSearchParams(window.location.search);
-      params.set('contestId', contestId);
-      const next = window.location.pathname + '?' + params.toString();
-      window.history.pushState({}, '', next);
-
       setStatus('Participant entry loaded.');
       setTimeout(() => scrollToSection('contest-detail'), 0);
     } catch (err) {
@@ -1086,24 +1107,54 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, []);
 
+  // activeTopPage (and the ids below) already start hydrated from the URL
+  // via INITIAL_URL_STATE/useState initializers above, so a refresh never
+  // flashes to Home first. This effect only needs to kick off the data
+  // fetch for the two sub-pages that require one, and to recover the page
+  // on a browser back/forward navigation.
   useEffect(() => {
-    const applyFromUrl = () => {
-      const params = new URLSearchParams(window.location.search);
-      const contestId = params.get('contestId') ?? '';
-      if (contestId) {
-        setContestPageId(contestId);
-        setSelectedContestId(contestId);
-        setActiveTopPage('contest');
-      } else {
-        setContestPageId('');
-        setActiveTopPage('home');
-      }
-    };
+    if (INITIAL_URL_STATE.initialPage === 'group-detail') {
+      void goToGroupDetail(INITIAL_URL_STATE.groupId, INITIAL_URL_STATE.contestId);
+    } else if (INITIAL_URL_STATE.initialPage === 'user-stats') {
+      void onOpenUserStats(INITIAL_URL_STATE.statsUserId);
+    }
 
-    applyFromUrl();
-    window.addEventListener('popstate', applyFromUrl);
-    return () => window.removeEventListener('popstate', applyFromUrl);
+    const onPopState = () => window.location.reload();
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  // Keep the URL in sync with whichever top-level page (and its selected
+  // contest/group/user, where relevant) is currently showing, so a refresh
+  // lands back on the same page instead of resetting to Home.
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (activeTopPage === 'contest' && contestPageId) {
+      params.set('contestId', contestPageId);
+    } else if (activeTopPage === 'group-detail' && selectedGroupId) {
+      params.set('page', 'group-detail');
+      params.set('groupId', selectedGroupId);
+      if (selectedGroupContestId) params.set('contestId', selectedGroupContestId);
+    } else if (activeTopPage === 'user-stats' && statsUserId) {
+      params.set('page', 'user-stats');
+      params.set('statsUserId', statsUserId);
+    } else if (activeTopPage === 'leaderboards') {
+      params.set('page', 'leaderboards');
+      if (selectedLeaderboardContestId) params.set('contestId', selectedLeaderboardContestId);
+    } else if (activeTopPage === 'groups') {
+      params.set('page', 'groups');
+      if (selectedGroupContestId) params.set('contestId', selectedGroupContestId);
+    } else if (activeTopPage === 'entries' || activeTopPage === 'profile') {
+      params.set('page', activeTopPage);
+    }
+
+    const query = params.toString();
+    const next = query ? `${window.location.pathname}?${query}` : window.location.pathname;
+    const current = window.location.pathname + window.location.search;
+    if (next !== current) {
+      window.history.replaceState({}, '', next);
+    }
+  }, [activeTopPage, contestPageId, selectedGroupId, selectedGroupContestId, statsUserId, selectedLeaderboardContestId]);
 
   useEffect(() => {
     let active = true;
@@ -2381,11 +2432,6 @@ export default function App() {
     setLeaderboardRows([]);
     setShowMyGroupsPanel(false);
 
-    const params = new URLSearchParams(window.location.search);
-    params.set('contestId', contestId);
-    const next = `${window.location.pathname}?${params.toString()}`;
-    window.history.pushState({}, '', next);
-
     setTimeout(() => scrollToSection('contest-detail'), 0);
   }
 
@@ -2428,11 +2474,6 @@ export default function App() {
     setActiveTopPage('home');
     setSelectedGroupId('');
     setLeaderboardRows([]);
-
-    const params = new URLSearchParams(window.location.search);
-    params.delete('contestId');
-    const query = params.toString();
-    window.history.pushState({}, '', query ? `${window.location.pathname}?${query}` : window.location.pathname);
 
     setTimeout(() => scrollToSection('contests-page'), 0);
   }
