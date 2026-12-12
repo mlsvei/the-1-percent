@@ -163,6 +163,10 @@ h3 {
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
 }
 
+.collapsibleCard {
+  margin-top: 16px;
+}
+
 .collapsibleCard summary {
   cursor: pointer;
   list-style: none;
