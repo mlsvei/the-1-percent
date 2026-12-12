@@ -346,9 +346,16 @@ export type UserStatsYearRow = {
   contestsEntered: number;
   contestsWon: number;
   topOneFinishes: number;
+  topTenFinishes: number;
   totalPoints: number;
   avgPercentile: number;
   bestPercentile: number;
+};
+
+export type StreakSportRecordRow = {
+  sport: string;
+  wins: number;
+  losses: number;
 };
 
 export type UserStatsContestRow = {
@@ -408,6 +415,7 @@ export type UserStatsProfile = {
     wins: number;
     losses: number;
   };
+  streakBySport: StreakSportRecordRow[];
   byYear: UserStatsYearRow[];
   recentContests: UserStatsContestRow[];
 };

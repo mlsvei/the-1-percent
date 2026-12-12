@@ -3195,16 +3195,6 @@ export default function App() {
                     <article className="statsTile"><span className="muted">Best Percentile</span><strong>{selectedUserStats.lifetime.bestPercentile.toFixed(2)}%</strong></article>
                   </div>
 
-                  <h3>Streak for the Peak</h3>
-                  {selectedUserStats.streakLifetime.contestsEntered === 0 ? (
-                    <p className="muted">No Streak for the Peak contests entered yet.</p>
-                  ) : (
-                    <div className="statsGrid">
-                      <article className="statsTile"><span className="muted">Longest Streak</span><strong>{selectedUserStats.streakLifetime.longestStreak}</strong></article>
-                      <article className="statsTile"><span className="muted">Record</span><strong>{selectedUserStats.streakLifetime.wins}-{selectedUserStats.streakLifetime.losses}</strong></article>
-                    </div>
-                  )}
-
                   <h3>Yearly Stats</h3>
                   {selectedUserStats.byYear.length === 0 ? (
                     <p className="muted">No yearly stats yet.</p>
@@ -3213,18 +3203,46 @@ export default function App() {
                       <table>
                         <thead>
                           <tr>
-                            <th>Year</th><th>Entered</th><th>Wins</th><th>Top 1%</th><th>Avg Percentile</th><th>Best Percentile</th>
+                            <th>Year</th><th>Entered</th><th>Wins</th><th>Top 1%</th><th>Top 10%</th><th>Avg Percentile</th><th>Best Percentile</th>
                           </tr>
                         </thead>
                         <tbody>
                           {selectedUserStats.byYear.map((row) => (
                             <tr key={row.year}>
-                              <td>{row.year}</td><td>{row.contestsEntered}</td><td>{row.contestsWon}</td><td>{row.topOneFinishes}</td><td>{row.avgPercentile.toFixed(2)}%</td><td>{row.bestPercentile.toFixed(2)}%</td>
+                              <td>{row.year}</td><td>{row.contestsEntered}</td><td>{row.contestsWon}</td><td>{row.topOneFinishes}</td><td>{row.topTenFinishes}</td><td>{row.avgPercentile.toFixed(2)}%</td><td>{row.bestPercentile.toFixed(2)}%</td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
+                  )}
+
+                  <h3>Streak for the Peak</h3>
+                  {selectedUserStats.streakLifetime.contestsEntered === 0 ? (
+                    <p className="muted">No Streak for the Peak contests entered yet.</p>
+                  ) : (
+                    <>
+                      <div className="statsGrid">
+                        <article className="statsTile"><span className="muted">Longest Streak</span><strong>{selectedUserStats.streakLifetime.longestStreak}</strong></article>
+                        <article className="statsTile"><span className="muted">Record</span><strong>{selectedUserStats.streakLifetime.wins}-{selectedUserStats.streakLifetime.losses}</strong></article>
+                      </div>
+
+                      <details className="collapsibleCard">
+                        <summary><h4>Record by Sport</h4></summary>
+                        {selectedUserStats.streakBySport.length === 0 ? (
+                          <p className="muted">No graded picks yet.</p>
+                        ) : (
+                          <ul className="list">
+                            {selectedUserStats.streakBySport.map((row) => (
+                              <li key={row.sport}>
+                                <strong>{row.sport}</strong>
+                                <span>{row.wins}-{row.losses}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </details>
+                    </>
                   )}
 
                   <details className="collapsibleCard">

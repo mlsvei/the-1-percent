@@ -203,6 +203,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
     bucket.bestPercentile = Math.max(bucket.bestPercentile, result.percentile);
     if (result.isWin) bucket.contestsWon += 1;
     if (result.isTopOne) bucket.topOneFinishes += 1;
+    if (result.isTopTen) bucket.topTenFinishes += 1;
     yearly.set(result.year, bucket);
   }
 
@@ -216,6 +217,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
       contestsEntered: agg.contestsEntered,
       contestsWon: agg.contestsWon,
       topOneFinishes: agg.topOneFinishes,
+      topTenFinishes: agg.topTenFinishes,
       totalPoints: agg.totalPoints,
       avgPercentile: agg.contestsEntered > 0 ? agg.percentileSum / agg.contestsEntered : 0,
       bestPercentile: agg.bestPercentile
@@ -243,6 +245,25 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
   );
   const streakLifetimeRow = streakLifetimeResult.rows[0];
 
+  const streakBySportResult = await query<{ sport: string; wins: number; losses: number }>(
+    `select g.sport as sport,
+            count(*) filter (where sp.status = 'WON')::int as wins,
+            count(*) filter (where sp.status = 'LOST')::int as losses
+     from entries e
+     join contests c on c.id = e.contest_id and c.type = 'STREAK'
+     join streak_picks sp on sp.entry_id = e.id and sp.status in ('WON', 'LOST')
+     join games g on g.id = sp.game_id
+     where e.user_id = $1
+     group by g.sport
+     order by count(*) desc`,
+    [targetUser.id]
+  );
+  const streakBySport = streakBySportResult.rows.map((row) => ({
+    sport: row.sport,
+    wins: Number(row.wins),
+    losses: Number(row.losses)
+  }));
+
   res.json({
     userId: targetUser.id,
     displayName: targetUser.displayName,
@@ -262,6 +283,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
       wins: Number(streakLifetimeRow?.wins ?? 0),
       losses: Number(streakLifetimeRow?.losses ?? 0)
     },
+    streakBySport,
     byYear,
     recentContests
   });
