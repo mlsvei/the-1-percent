@@ -559,6 +559,7 @@ groupsRouter.get('/groups/:groupId/picks-grid', requireUser, async (req: Authent
   );
   const games = gamesResult.rows;
   const gameIds = games.map((game) => game.id);
+  const lockedGameIds = new Set(games.filter((g) => hasGameLikelyStarted(g.status, g.startTime)).map((g) => g.id));
 
   const entriesResult = await query<{
     entryId: string;
@@ -593,7 +594,12 @@ groupsRouter.get('/groups/:groupId/picks-grid', requireUser, async (req: Authent
       rowsByUser.set(row.userId, entry);
     }
     if (row.gameId && row.pickedWinner) {
-      entry.picks[row.gameId] = { pickedWinner: row.pickedWinner, isCorrect: row.isCorrect };
+      // Never reveal a pick for a game that hasn't locked/started yet - only
+      // populate it once hasGameLikelyStarted confirms kickoff has actually
+      // happened, so group members can't copy each other's picks.
+      if (lockedGameIds.has(row.gameId)) {
+        entry.picks[row.gameId] = { pickedWinner: row.pickedWinner, isCorrect: row.isCorrect };
+      }
       entry.weekPoints += row.pointsAwarded ?? 0;
     }
   }
@@ -613,6 +619,11 @@ groupsRouter.get('/groups/:groupId/picks-grid', requireUser, async (req: Authent
       )
     : { rows: [] as Array<{ entryId: string; prompt: string; answer: string; numericGuess: number | null }> };
   const tiebreakersByEntryId = new Map(tiebreakersResult.rows.map((row) => [row.entryId, row]));
+  // The tiebreaker question is about the week's last game (e.g. Monday Night
+  // Football) - never reveal another entrant's guess until that game has
+  // actually started, same as their picks. You can always see your own.
+  const tiebreakerGame = games[games.length - 1];
+  const isTiebreakerGameLocked = tiebreakerGame ? lockedGameIds.has(tiebreakerGame.id) : false;
 
   const rows = Array.from(rowsByUser.values())
     .map((row) => ({
@@ -620,7 +631,7 @@ groupsRouter.get('/groups/:groupId/picks-grid', requireUser, async (req: Authent
       displayName: row.displayName,
       weekPoints: row.weekPoints,
       picks: row.picks,
-      tiebreaker: tiebreakersByEntryId.get(row.entryId) ?? null
+      tiebreaker: (row.userId === req.userId || isTiebreakerGameLocked) ? (tiebreakersByEntryId.get(row.entryId) ?? null) : null
     }))
     .sort((a, b) => b.weekPoints - a.weekPoints || a.displayName.localeCompare(b.displayName));
 
