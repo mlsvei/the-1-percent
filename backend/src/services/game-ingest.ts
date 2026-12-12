@@ -663,6 +663,7 @@ function easternDateString(offsetDays: number): string {
 }
 
 const STREAK_MAX_PER_SPORT_PER_DAY = 10;
+const STREAK_MIN_GAMES_PER_DAY = 20;
 const STREAK_MAX_GAMES_PER_DAY = 30;
 
 // Picks an evenly spaced subset (by position in the already-time-sorted
@@ -757,6 +758,14 @@ function selectStreakGamesForSport(sportGames: NormalizedGame[], max: number): N
   return [...featured, ...filler].sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
 }
 
+// Queues a sport's leftover (not initially selected) games for the top-up
+// pass below, marquee games first so they're the first reached for.
+function toFeaturedFirstQueue(sportGames: NormalizedGame[]): NormalizedGame[] {
+  const featured = sportGames.filter((game) => game.isFeatured);
+  const rest = sportGames.filter((game) => !game.isFeatured);
+  return [...featured, ...rest];
+}
+
 function selectStreakSlate(games: NormalizedGame[], dates: string[]): NormalizedGame[] {
   const selected: NormalizedGame[] = [];
   for (const date of dates) {
@@ -768,11 +777,40 @@ function selectStreakSlate(games: NormalizedGame[], dates: string[]): Normalized
       bySport.set(game.sport, list);
     }
     if (bySport.size === 0) continue;
+
     const perSportCap = Math.min(STREAK_MAX_PER_SPORT_PER_DAY, Math.floor(STREAK_MAX_GAMES_PER_DAY / bySport.size));
-    for (const sportGames of bySport.values()) {
-      sportGames.sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
-      selected.push(...selectStreakGamesForSport(sportGames, perSportCap));
+    const daySelected: NormalizedGame[] = [];
+    const leftoverBySport = new Map<string, NormalizedGame[]>();
+    for (const [sport, sportGamesRaw] of bySport) {
+      const sportGames = [...sportGamesRaw].sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+      const chosen = selectStreakGamesForSport(sportGames, perSportCap);
+      daySelected.push(...chosen);
+      const chosenIds = new Set(chosen.map((game) => game.providerGameId));
+      leftoverBySport.set(sport, toFeaturedFirstQueue(sportGames.filter((game) => !chosenIds.has(game.providerGameId))));
     }
+
+    // The per-sport cap keeps variety on a busy, many-sport day, but
+    // shouldn't starve the slate on a quiet one - top up toward the
+    // STREAK_MIN_GAMES_PER_DAY floor (never past the overall ceiling) by
+    // pulling more games from whichever sports still have supply beyond
+    // their cap, round-robin so no single sport dominates the top-up, and
+    // marquee games within each sport first.
+    let sportsCycle = Array.from(leftoverBySport.keys()).filter((sport) => leftoverBySport.get(sport)!.length > 0);
+    let cursor = 0;
+    while (daySelected.length < STREAK_MIN_GAMES_PER_DAY && daySelected.length < STREAK_MAX_GAMES_PER_DAY && sportsCycle.length > 0) {
+      const sport = sportsCycle[cursor % sportsCycle.length];
+      const queue = leftoverBySport.get(sport)!;
+      const next = queue.shift();
+      if (!next) {
+        sportsCycle = sportsCycle.filter((s) => s !== sport);
+        continue;
+      }
+      daySelected.push(next);
+      cursor += 1;
+      if (queue.length === 0) sportsCycle = sportsCycle.filter((s) => s !== sport);
+    }
+
+    selected.push(...daySelected);
   }
   return selected;
 }
