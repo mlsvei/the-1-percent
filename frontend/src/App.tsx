@@ -16,6 +16,7 @@ import {
   ParticipantEntryBracketPick,
   ParticipantEntryPickemPick,
   ParticipantEntryStreakPick,
+  StreakPick,
   UserStatsProfile
 } from './api';
 import {
@@ -83,6 +84,36 @@ function parseInitialPageState() {
 }
 
 const INITIAL_URL_STATE = parseInitialPageState();
+
+// What a signed-out visitor picked before they had an account to attach it
+// to, keyed by contestId. A contest can carry more than one of these at
+// once (e.g. NFL pick'em picks plus a tiebreaker guess), so this is a bag
+// of optional fields rather than a single tagged variant. Each field
+// mirrors the exact payload shape its contest type's authenticated submit
+// call already builds, so replaying it after registration is a straight
+// pass-through to the same API functions.
+type GuestDraft = {
+  picks?: Array<{ gameId: string; pickedWinner: string; confidencePoints?: number }>;
+  bracket?: Array<{ gameSlot: string; pickedTeam: string; round: number }>;
+  streak?: { gameId: string; pickedWinner: string };
+  streakProp?: { gameId: string; propId: string; optionKey: string };
+  tiebreaker?: { week: number; prompt: string; answer: string; numericGuess: number };
+};
+
+const GUEST_DRAFTS_KEY = 'sports_contest_guest_drafts';
+
+function hasGuestDraftContent(draft: GuestDraft | undefined): boolean {
+  return Boolean(draft && (draft.picks || draft.bracket || draft.streak || draft.streakProp || draft.tiebreaker));
+}
+
+function loadStoredGuestDrafts(): Record<string, GuestDraft> {
+  try {
+    const raw = localStorage.getItem(GUEST_DRAFTS_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, GuestDraft>) : {};
+  } catch {
+    return {};
+  }
+}
 
 function teamLogoUrlForContestType(contestType: string, teamName: string): string | null {
   if (contestType === 'PICKEM_NFL') return nflLogoUrl(teamName);
@@ -298,6 +329,12 @@ export default function App() {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [currentUserEmail, setCurrentUserEmail] = useState('');
   const [isContestCreator, setIsContestCreator] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authModalContext, setAuthModalContext] = useState<'nav' | 'guest-submit'>('nav');
+  const [guestDrafts, setGuestDrafts] = useState<Record<string, GuestDraft>>(() => loadStoredGuestDrafts());
+  function updateGuestDraft(contestId: string, patch: GuestDraft) {
+    setGuestDrafts((prev) => ({ ...prev, [contestId]: { ...prev[contestId], ...patch } }));
+  }
 
   const [status, setStatus] = useState('Ready.');
   const [error, setError] = useState('');
@@ -562,6 +599,37 @@ export default function App() {
     if (activeStreakDate == null) return [];
     return streakAllGames.filter((g) => easternDateKey(g.startTime) === activeStreakDate);
   }, [streakAllGames, activeStreakDate]);
+  // A guest has no server-side streak pick, so this stands in for
+  // streakState.activePick wherever that's rendered - derived straight from
+  // guestDrafts so it survives navigation without needing its own state.
+  const guestActiveStreakPick = useMemo<StreakPick | null>(() => {
+    if (authToken || !selectedContestId) return null;
+    const draft = guestDrafts[selectedContestId];
+    if (!draft || (!draft.streak && !draft.streakProp)) return null;
+    const gameId = draft.streakProp ? draft.streakProp.gameId : draft.streak!.gameId;
+    const game = games.find((g) => g.id === gameId);
+    if (!game) return null;
+    const base = {
+      id: 'guest-preview',
+      gameId: game.id,
+      status: 'ACTIVE' as const,
+      createdAt: new Date().toISOString(),
+      homeTeam: game.homeTeam,
+      awayTeam: game.awayTeam,
+      startTime: game.startTime,
+      gameStatus: game.status,
+      sport: game.sport,
+      favoriteTeam: game.favoriteTeam
+    };
+    if (draft.streakProp) {
+      const prop = streakProps.find((p) => p.id === draft.streakProp!.propId);
+      if (!prop) return null;
+      const optionKey = draft.streakProp.optionKey;
+      const optionLabel = optionKey === prop.optionAKey ? prop.optionALabel : prop.optionBLabel;
+      return { ...base, pickedWinner: optionKey, propId: prop.id, propLabel: prop.label, selectedOptionLabel: optionLabel };
+    }
+    return { ...base, pickedWinner: draft.streak!.pickedWinner };
+  }, [authToken, selectedContestId, guestDrafts, games, streakProps]);
   const isStraightPickemContest = isPickemContest && selectedContest?.scoringConfig?.pickem?.useConfidence !== true;
   const tiebreakerPrompt = isNflPickemContest
     ? (selectedContest?.scoringConfig?.tiebreakers?.[String(activeWeek ?? 0)] ?? null)
@@ -760,6 +828,70 @@ export default function App() {
     }
 
     return { entry, created };
+  }
+
+  // Same as ensureContestEntry, but takes the token explicitly instead of
+  // closing over authToken - needed right after registration, when a fresh
+  // token exists but the authToken state hasn't re-rendered yet.
+  async function ensureContestEntryWithToken(token: string, contestId: string): Promise<Entry> {
+    const existingEntry = entries.find((entry) => entry.contestId === contestId);
+    if (existingEntry) return existingEntry;
+
+    try {
+      await api.createEntry(token, contestId);
+    } catch (err) {
+      if (!(err instanceof Error) || !err.message.includes('Entry already exists')) {
+        throw err;
+      }
+    }
+
+    const entryData = await api.entriesMe(token);
+    setEntries(entryData.entries);
+    const entry = entryData.entries.find((candidate) => candidate.contestId === contestId);
+    if (!entry) {
+      throw new Error('Unable to load your contest entry. Try refreshing and then saving again.');
+    }
+    return entry;
+  }
+
+  // Replays every pick a guest made before registering, now that they have
+  // a real token - same underlying API calls each handler's authenticated
+  // path already uses. One contest failing doesn't stop the rest.
+  async function replayGuestDrafts(token: string) {
+    const draftEntries = Object.entries(guestDrafts);
+    if (draftEntries.length === 0) return;
+
+    for (const [contestId, draft] of draftEntries) {
+      try {
+        let entry: Entry | undefined;
+        if (draft.picks) {
+          entry = await ensureContestEntryWithToken(token, contestId);
+          await api.submitPicks(token, contestId, draft.picks);
+        }
+        if (draft.bracket) {
+          entry = await ensureContestEntryWithToken(token, contestId);
+          await api.submitBracket(token, contestId, draft.bracket);
+        }
+        if (draft.streak) {
+          await api.createStreakPick(token, contestId, draft.streak.gameId, draft.streak.pickedWinner);
+        }
+        if (draft.streakProp) {
+          await api.createStreakPropPick(token, contestId, draft.streakProp.gameId, draft.streakProp.propId, draft.streakProp.optionKey);
+        }
+        if (draft.tiebreaker) {
+          entry = entry ?? (await ensureContestEntryWithToken(token, contestId));
+          await api.saveEntryTiebreaker(token, contestId, entry.id, draft.tiebreaker);
+        }
+      } catch (err) {
+        handleAppError(err);
+      }
+    }
+
+    setGuestDrafts({});
+    await refreshAll(token, selectedContestId || null);
+    if (activeTopPage === 'contest' && selectedContestId) {
+      await refreshContestDetail(selectedContestId);
+    }
   }
 
   function getOlympicGame(slot: string): OlympicBracketGame | undefined {
@@ -1101,6 +1233,35 @@ export default function App() {
     refreshAll().catch((err: Error) => handleAppError(err));
   }, [authToken]);
 
+  // Guests get the public, auth-free subset of what refreshAll loads for a
+  // signed-in user - just the contest list, so Contests/Leaderboards have
+  // something to show before anyone creates an account.
+  useEffect(() => {
+    if (authToken) return;
+    api.contests().then((data) => setContests(data.contests)).catch((err: Error) => handleAppError(err));
+  }, [authToken]);
+
+  // A guest's preliminary picks survive a refresh (localStorage), but
+  // should never follow them into a real session - cleared the moment
+  // they're actually signed in (replayGuestDrafts clears it again anyway
+  // once the real submit succeeds, this just guards against stale leftovers).
+  useEffect(() => {
+    if (Object.keys(guestDrafts).length === 0) {
+      localStorage.removeItem(GUEST_DRAFTS_KEY);
+    } else {
+      localStorage.setItem(GUEST_DRAFTS_KEY, JSON.stringify(guestDrafts));
+    }
+  }, [guestDrafts]);
+
+  // A guest landing on a page that only makes sense with an account
+  // (shared link, restored from a stale URL) - send them Home instead.
+  useEffect(() => {
+    if (authToken) return;
+    const guestOnlyPages: AppPage[] = ['entries', 'groups', 'group-detail', 'profile', 'user-stats'];
+    if (guestOnlyPages.includes(activeTopPage)) {
+      setActiveTopPage('home');
+    }
+  }, [authToken, activeTopPage]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
@@ -1160,7 +1321,6 @@ export default function App() {
     let active = true;
 
     if (
-      !authToken ||
       activeTopPage !== 'leaderboards' ||
       !selectedLeaderboardContestId ||
       selectedLeaderboardContestId === LEADERBOARD_TOP_ONE_OPTION
@@ -1273,7 +1433,7 @@ export default function App() {
   useEffect(() => {
     let active = true;
 
-    if (!authToken || activeTopPage !== 'leaderboards') {
+    if (activeTopPage !== 'leaderboards') {
       setIsTopOneAggregateLoading(false);
       return () => {
         active = false;
@@ -1582,6 +1742,12 @@ export default function App() {
     if (!trimmed) {
       if (!tiebreakerSavedRef.current) return;
 
+      if (!authToken) {
+        tiebreakerSavedRef.current = '';
+        updateGuestDraft(selectedContestId, { tiebreaker: undefined });
+        return;
+      }
+
       const timer = window.setTimeout(() => {
         void (async () => {
           try {
@@ -1602,6 +1768,13 @@ export default function App() {
 
     const numericGuess = Number(trimmed);
     if (!Number.isInteger(numericGuess) || numericGuess < 0) return;
+
+    if (!authToken) {
+      tiebreakerSavedRef.current = trimmed;
+      updateGuestDraft(selectedContestId, { tiebreaker: { week, prompt: tiebreakerPrompt, answer: trimmed, numericGuess } });
+      setStatus('Tiebreaker saved - create an account to submit it.');
+      return;
+    }
 
     const timer = window.setTimeout(() => {
       void (async () => {
@@ -1681,7 +1854,15 @@ export default function App() {
       setCurrentUserEmail(auth.user.email);
       setPassword('');
       setConfirmPassword('');
-      setStatus(authMode === 'register' ? 'Account created.' : 'Logged in.');
+      setShowAuthModal(false);
+
+      const hadGuestDrafts = Object.values(guestDrafts).some(hasGuestDraftContent);
+      if (hadGuestDrafts) {
+        await replayGuestDrafts(auth.token);
+        setStatus('Picks submitted - welcome aboard!');
+      } else {
+        setStatus(authMode === 'register' ? 'Account created.' : 'Logged in.');
+      }
     } catch (err) {
       handleAppError(err);
     }
@@ -1769,13 +1950,18 @@ export default function App() {
     }
 
     setError('');
+
+    const prompt = 'How many combined total goals will be scored in the knockout stage? (15 games)';
+
+    if (!authToken) {
+      updateGuestDraft(selectedContestId, { tiebreaker: { week: 0, prompt, answer: trimmed, numericGuess } });
+      setStatus('Tiebreaker saved - create an account to submit it.');
+      return;
+    }
+
     try {
       const { entry } = await ensureContestEntry(selectedContestId);
-      await api.saveEntryTiebreaker(authToken, selectedContestId, entry.id, {
-        prompt: 'How many combined total goals will be scored in the knockout stage? (15 games)',
-        answer: trimmed,
-        numericGuess
-      });
+      await api.saveEntryTiebreaker(authToken, selectedContestId, entry.id, { prompt, answer: trimmed, numericGuess });
       const entryData = await api.entriesMe(authToken);
       setEntries(entryData.entries);
       setStatus('Tiebreaker saved.');
@@ -1844,19 +2030,25 @@ export default function App() {
 
     setPickDraft(nextDraft);
 
+    const now = Date.now();
+    const payload = games
+      .filter((g) => nextDraft[g.id]?.pickedWinner && new Date(g.startTime).getTime() > now)
+      .map((g) => ({ gameId: g.id, pickedWinner: nextDraft[g.id].pickedWinner }));
+
+    if (payload.length === 0) {
+      setStatus('That game has already locked.');
+      return;
+    }
+
+    if (!authToken) {
+      updateGuestDraft(selectedContestId, { picks: payload });
+      setSavedPicks(payload.map((p) => ({ ...p, pointsAwarded: 0, isCorrect: null })));
+      setStatus('Pick saved - create an account to submit it.');
+      return;
+    }
+
     try {
       const { entry } = await ensureContestEntry(selectedContestId);
-
-      const now = Date.now();
-      const payload = games
-        .filter((g) => nextDraft[g.id]?.pickedWinner && new Date(g.startTime).getTime() > now)
-        .map((g) => ({ gameId: g.id, pickedWinner: nextDraft[g.id].pickedWinner }));
-
-      if (payload.length === 0) {
-        setStatus('That game has already locked.');
-        return;
-      }
-
       await api.submitPicks(authToken, selectedContestId, payload);
       const saved = await api.getPicks(authToken, selectedContestId, entry.id);
       setSavedPicks(saved.picks);
@@ -1883,6 +2075,11 @@ export default function App() {
   async function onCreateStreakPick(game: Game, pickedWinner: string) {
     if (!selectedContestId || !isStreakContest) return;
     setError('');
+    if (!authToken) {
+      updateGuestDraft(selectedContestId, { streak: { gameId: game.id, pickedWinner }, streakProp: undefined });
+      setStatus('Pick saved - create an account to lock it in.');
+      return;
+    }
     try {
       await api.createStreakPick(authToken, selectedContestId, game.id, pickedWinner);
       setStatus('Pick locked in.');
@@ -1938,6 +2135,11 @@ export default function App() {
   async function onCreateStreakPropPick(game: Game, prop: import('./api').StreakProp, optionKey: string) {
     if (!selectedContestId || !isStreakContest) return;
     setError('');
+    if (!authToken) {
+      updateGuestDraft(selectedContestId, { streakProp: { gameId: game.id, propId: prop.id, optionKey }, streak: undefined });
+      setStatus('Pick saved - create an account to lock it in.');
+      return;
+    }
     try {
       await api.createStreakPropPick(authToken, selectedContestId, game.id, prop.id, optionKey);
       setStatus('Pick locked in.');
@@ -1999,27 +2201,33 @@ export default function App() {
     if (!selectedContestId || isViewingContestParticipantEntry) return;
     setError('');
 
+    const next = new Map(savedBracketBySlot);
+    next.set(gameSlot, pickedTeam);
+
+    const validGames = isUefaBracketContest ? resolveUefaBracketGames(next) : resolveOlympicBracketGames(next);
+    const roundBySlot = isUefaBracketContest ? UEFA_ROUND_BY_SLOT : OLYMPIC_ROUND_BY_SLOT;
+    const validPickSetBySlot = new Map(
+      validGames.map((game) => [game.slot, new Set(game.teams.map((team) => team.name))])
+    );
+
+    const payload = Array.from(next.entries())
+      .filter(([slot, team]) => validPickSetBySlot.get(slot)?.has(team))
+      .map(([slot, team]) => ({
+        gameSlot: slot,
+        pickedTeam: team,
+        round: roundBySlot[slot] ?? round
+      }));
+    const clearedCount = next.size - payload.length;
+
+    if (!authToken) {
+      updateGuestDraft(selectedContestId, { bracket: payload });
+      setSavedBracket(payload.map((p) => ({ ...p, pointsAwarded: 0, isCorrect: null })));
+      setStatus(bracketAutoClearStatus('Bracket selection saved - create an account to submit it.', clearedCount));
+      return;
+    }
+
     try {
       const { entry } = await ensureContestEntry(selectedContestId);
-
-      const next = new Map(savedBracketBySlot);
-      next.set(gameSlot, pickedTeam);
-
-      const validGames = isUefaBracketContest ? resolveUefaBracketGames(next) : resolveOlympicBracketGames(next);
-      const roundBySlot = isUefaBracketContest ? UEFA_ROUND_BY_SLOT : OLYMPIC_ROUND_BY_SLOT;
-      const validPickSetBySlot = new Map(
-        validGames.map((game) => [game.slot, new Set(game.teams.map((team) => team.name))])
-      );
-
-      const payload = Array.from(next.entries())
-        .filter(([slot, team]) => validPickSetBySlot.get(slot)?.has(team))
-        .map(([slot, team]) => ({
-          gameSlot: slot,
-          pickedTeam: team,
-          round: roundBySlot[slot] ?? round
-        }));
-      const clearedCount = next.size - payload.length;
-
       await api.submitBracket(authToken, selectedContestId, payload);
       const saved = await api.getBracket(authToken, selectedContestId, entry.id);
       setSavedBracket(saved.picks);
@@ -2036,19 +2244,25 @@ export default function App() {
     if (!selectedContestId || !isConferenceChampionsContest || isViewingContestParticipantEntry) return;
     setError('');
 
+    const next = new Map(savedBracketBySlot);
+    next.set(slot, pickedTeam);
+
+    const payload = NCAAB_CONFERENCE_TEAMS
+      .map((conference) => ({ gameSlot: conference.slot, pickedTeam: next.get(conference.slot) ?? '' }))
+      .filter((pick) => pick.pickedTeam)
+      .map((pick) => ({ ...pick, round: 1 }));
+
+    if (payload.length === 0) return;
+
+    if (!authToken) {
+      updateGuestDraft(selectedContestId, { bracket: payload });
+      setSavedBracket(payload.map((p) => ({ ...p, pointsAwarded: 0, isCorrect: null })));
+      setStatus('Conference champion pick saved - create an account to submit it.');
+      return;
+    }
+
     try {
       const { entry } = await ensureContestEntry(selectedContestId);
-
-      const next = new Map(savedBracketBySlot);
-      next.set(slot, pickedTeam);
-
-      const payload = NCAAB_CONFERENCE_TEAMS
-        .map((conference) => ({ gameSlot: conference.slot, pickedTeam: next.get(conference.slot) ?? '' }))
-        .filter((pick) => pick.pickedTeam)
-        .map((pick) => ({ ...pick, round: 1 }));
-
-      if (payload.length === 0) return;
-
       await api.submitBracket(authToken, selectedContestId, payload);
       const saved = await api.getBracket(authToken, selectedContestId, entry.id);
       setSavedBracket(saved.picks);
@@ -2073,23 +2287,29 @@ export default function App() {
     if (!selectedContestId || !isMarchMadnessStandardContest || isViewingContestParticipantEntry) return;
     setError('');
 
+    const next = new Map(savedBracketBySlot);
+    next.set(gameSlot, pickedTeam);
+
+    const gameBySlot = new Map(games.map((game) => [game.providerGameId, game]));
+    const validPicks = pruneInvalidMarchPicks(next, gameBySlot);
+
+    const payload = Array.from(validPicks.entries())
+      .map(([slot, team]) => ({
+        gameSlot: slot,
+        pickedTeam: team,
+        round: marchMadnessRoundForSlot(slot)
+      }));
+    const clearedCount = next.size - validPicks.size;
+
+    if (!authToken) {
+      updateGuestDraft(selectedContestId, { bracket: payload });
+      setSavedBracket(payload.map((p) => ({ ...p, pointsAwarded: 0, isCorrect: null })));
+      setStatus(bracketAutoClearStatus('March Madness pick saved - create an account to submit it.', clearedCount));
+      return;
+    }
+
     try {
       const { entry } = await ensureContestEntry(selectedContestId);
-
-      const next = new Map(savedBracketBySlot);
-      next.set(gameSlot, pickedTeam);
-
-      const gameBySlot = new Map(games.map((game) => [game.providerGameId, game]));
-      const validPicks = pruneInvalidMarchPicks(next, gameBySlot);
-
-      const payload = Array.from(validPicks.entries())
-        .map(([slot, team]) => ({
-          gameSlot: slot,
-          pickedTeam: team,
-          round: marchMadnessRoundForSlot(slot)
-        }));
-      const clearedCount = next.size - validPicks.size;
-
       await api.submitBracket(authToken, selectedContestId, payload);
       const saved = await api.getBracket(authToken, selectedContestId, entry.id);
       setSavedBracket(saved.picks);
@@ -2105,19 +2325,33 @@ export default function App() {
     e.preventDefault();
     if (!selectedContestId || isViewingContestParticipantEntry) return;
     setError('');
+
+    const payload = games
+      .filter((game) => pickDraft[game.id]?.pickedWinner)
+      .map((game) => ({
+        gameId: game.id,
+        pickedWinner: pickDraft[game.id].pickedWinner,
+        confidencePoints:
+          selectedContest?.type === 'PICKEM_NFL' && pickDraft[game.id].confidencePoints
+            ? Number(pickDraft[game.id].confidencePoints)
+            : undefined
+      }));
+
+    if (!authToken) {
+      if (payload.length === 0) {
+        setStatus('Make at least one pick first.');
+        return;
+      }
+      updateGuestDraft(selectedContestId, { picks: payload });
+      setSavedPicks(payload.map((p) => ({ ...p, pointsAwarded: 0, isCorrect: null })));
+      setAuthMode('register');
+      setAuthModalContext('guest-submit');
+      setShowAuthModal(true);
+      return;
+    }
+
     try {
       const { entry } = await ensureContestEntry(selectedContestId);
-      const payload = games
-        .filter((game) => pickDraft[game.id]?.pickedWinner)
-        .map((game) => ({
-          gameId: game.id,
-          pickedWinner: pickDraft[game.id].pickedWinner,
-          confidencePoints:
-            selectedContest?.type === 'PICKEM_NFL' && pickDraft[game.id].confidencePoints
-              ? Number(pickDraft[game.id].confidencePoints)
-              : undefined
-        }));
-
       await api.submitPicks(authToken, selectedContestId, payload);
       const saved = await api.getPicks(authToken, selectedContestId, entry.id);
       setSavedPicks(saved.picks);
@@ -2132,15 +2366,27 @@ export default function App() {
     e.preventDefault();
     if (!selectedContestId || isViewingContestParticipantEntry) return;
     setError('');
+
+    const payload = bracketDraft
+      .filter((row) => row.gameSlot && row.pickedTeam && row.round)
+      .map((row) => ({ gameSlot: row.gameSlot, pickedTeam: row.pickedTeam, round: Number(row.round) }));
+
+    if (!authToken) {
+      if (payload.length === 0) {
+        setStatus('Make at least one pick first.');
+        return;
+      }
+      updateGuestDraft(selectedContestId, { bracket: payload });
+      setSavedBracket(payload.map((p) => ({ ...p, pointsAwarded: 0, isCorrect: null })));
+      setAuthMode('register');
+      setAuthModalContext('guest-submit');
+      setShowAuthModal(true);
+      return;
+    }
+
     try {
       const { entry } = await ensureContestEntry(selectedContestId);
-      await api.submitBracket(
-        authToken,
-        selectedContestId,
-        bracketDraft
-          .filter((row) => row.gameSlot && row.pickedTeam && row.round)
-          .map((row) => ({ gameSlot: row.gameSlot, pickedTeam: row.pickedTeam, round: Number(row.round) }))
-      );
+      await api.submitBracket(authToken, selectedContestId, payload);
       const saved = await api.getBracket(authToken, selectedContestId, entry.id);
       setSavedBracket(saved.picks);
       await refreshPickPercentages(selectedContestId);
@@ -2495,36 +2741,38 @@ export default function App() {
           <span className="brandWordmark">The 1%</span>
         </button>
 
-        {authToken ? (
-          <>
-            <nav className="primaryNav" aria-label="Primary">
-              <button
-                type="button"
-                className="navItem"
-                aria-current={activeTopPage === 'home' && !contestPageId ? 'page' : undefined}
-                onClick={goHome}
-              >
-                <NavIcon d={ICON_CONTESTS} />
-                <span>Contests</span>
-              </button>
-              <button
-                type="button"
-                className="navItem"
-                aria-current={activeTopPage === 'entries' ? 'page' : undefined}
-                onClick={() => { setActiveTopPage('entries'); setTimeout(() => scrollToSection('my-entries-page'), 0); }}
-              >
-                <NavIcon d={ICON_ENTRIES} />
-                <span>Entries</span>
-              </button>
-              <button
-                type="button"
-                className="navItem"
-                aria-current={activeTopPage === 'leaderboards' ? 'page' : undefined}
-                onClick={() => { setSelectedLeaderboardContestId(''); setSelectedLeaderboardEntry(null); setLeaderboardEntryContestId(''); setActiveTopPage('leaderboards'); setTimeout(() => scrollToSection('leaderboards-page'), 0); }}
-              >
-                <NavIcon d={ICON_LEADERBOARD} />
-                <span>Leaderboards</span>
-              </button>
+        <nav className="primaryNav" aria-label="Primary">
+          <button
+            type="button"
+            className="navItem"
+            aria-current={activeTopPage === 'home' && !contestPageId ? 'page' : undefined}
+            onClick={goHome}
+          >
+            <NavIcon d={ICON_CONTESTS} />
+            <span>Contests</span>
+          </button>
+          {authToken ? (
+            <button
+              type="button"
+              className="navItem"
+              aria-current={activeTopPage === 'entries' ? 'page' : undefined}
+              onClick={() => { setActiveTopPage('entries'); setTimeout(() => scrollToSection('my-entries-page'), 0); }}
+            >
+              <NavIcon d={ICON_ENTRIES} />
+              <span>Entries</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="navItem"
+            aria-current={activeTopPage === 'leaderboards' ? 'page' : undefined}
+            onClick={() => { setSelectedLeaderboardContestId(''); setSelectedLeaderboardEntry(null); setLeaderboardEntryContestId(''); setActiveTopPage('leaderboards'); setTimeout(() => scrollToSection('leaderboards-page'), 0); }}
+          >
+            <NavIcon d={ICON_LEADERBOARD} />
+            <span>Leaderboards</span>
+          </button>
+          {authToken ? (
+            <>
               <button
                 type="button"
                 className="navItem"
@@ -2543,40 +2791,64 @@ export default function App() {
                 <NavIcon d={ICON_PROFILE} />
                 <span>Profile</span>
               </button>
-            </nav>
-            <button type="button" className="iconBtn headerRefresh" onClick={() => void onHeaderRefresh()} aria-label="Refresh">
-              <NavIcon d={ICON_REFRESH} />
+            </>
+          ) : (
+            <button
+              type="button"
+              className="navItem"
+              onClick={() => { setAuthMode('login'); setAuthModalContext('nav'); setError(''); setShowAuthModal(true); }}
+            >
+              <NavIcon d={ICON_PROFILE} />
+              <span>Sign In</span>
             </button>
-          </>
+          )}
+        </nav>
+        {authToken ? (
+          <button type="button" className="iconBtn headerRefresh" onClick={() => void onHeaderRefresh()} aria-label="Refresh">
+            <NavIcon d={ICON_REFRESH} />
+          </button>
         ) : null}
       </header>
 
-      {!authToken ? (
-        <section className="card lift">
-          <h2>{authMode === 'login' ? 'Sign In' : 'Create Account'}</h2>
-          <div className="row gap" style={{ marginBottom: '1rem' }}>
-            <button type="button" className={authMode === 'login' ? '' : 'secondary'} onClick={() => { setAuthMode('login'); setError(''); }}>
-              Sign In
+      {showAuthModal ? (
+        <div className="modalOverlay" role="dialog" aria-modal="true">
+          <section className="card lift modalCard">
+            <button type="button" className="iconBtn modalClose" aria-label="Close" onClick={() => setShowAuthModal(false)}>
+              &times;
             </button>
-            <button type="button" className={authMode === 'register' ? '' : 'secondary'} onClick={() => { setAuthMode('register'); setError(''); }}>
-              Create Account
-            </button>
-          </div>
-          <form onSubmit={onLogin} className="grid">
-            {authMode === 'register' ? (
-              <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Display name" maxLength={24} required />
-            ) : null}
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" required />
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" required />
-            {authMode === 'register' ? (
-              <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Confirm password" required />
-            ) : null}
-            <button type="submit">{authMode === 'login' ? 'Enter App' : 'Create Account'}</button>
-          </form>
-        </section>
-      ) : (
-        <>
-          {activeTopPage === 'profile' ? (
+            {authModalContext === 'guest-submit' ? (
+              <>
+                <h2>Your picks are ready!</h2>
+                <p className="muted">Create your free account to submit your predictions and compete on the leaderboard.</p>
+              </>
+            ) : (
+              <h2>{authMode === 'login' ? 'Sign In' : 'Create Account'}</h2>
+            )}
+            <div className="row gap" style={{ marginBottom: '1rem' }}>
+              <button type="button" className={authMode === 'login' ? '' : 'secondary'} onClick={() => { setAuthMode('login'); setError(''); }}>
+                Sign In
+              </button>
+              <button type="button" className={authMode === 'register' ? '' : 'secondary'} onClick={() => { setAuthMode('register'); setError(''); }}>
+                Create Account
+              </button>
+            </div>
+            <form onSubmit={onLogin} className="grid">
+              {authMode === 'register' ? (
+                <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Display name" maxLength={24} required />
+              ) : null}
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" required />
+              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" required />
+              {authMode === 'register' ? (
+                <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Confirm password" required />
+              ) : null}
+              <button type="submit">{authMode === 'login' ? 'Enter App' : 'Create Account'}</button>
+            </form>
+          </section>
+        </div>
+      ) : null}
+
+      <>
+        {authToken && activeTopPage === 'profile' ? (
             <section className="card lift" id="profile-page">
               <div className="profileHeader">
                 <div className="profileAvatar" aria-hidden="true">{(displayName || currentUserEmail || '?').slice(0, 1).toUpperCase()}</div>
@@ -2594,7 +2866,7 @@ export default function App() {
             </section>
           ) : null}
 
-          {activeTopPage === 'entries' ? (
+          {authToken && activeTopPage === 'entries' ? (
             <section className="card lift" id="my-entries-page">
               <h2>My Active Entries</h2>
               <p className="muted">All of your currently active contest entries.</p>
@@ -2623,7 +2895,7 @@ export default function App() {
                 </ul>
               )}
             </section>
-          ) : activeTopPage === 'groups' ? (
+          ) : authToken && activeTopPage === 'groups' ? (
             <section className="card lift" id="groups-page">
               <h2>Groups</h2>
               <div className="grid two groupsContestSelect">
@@ -2792,7 +3064,7 @@ export default function App() {
                 </>
               )}
             </section>
-          ) : activeTopPage === 'group-detail' ? (
+          ) : authToken && activeTopPage === 'group-detail' ? (
             <section className="card lift" id="group-detail-page">
               <button
                 type="button"
@@ -3212,7 +3484,7 @@ export default function App() {
                 </>
               )}
             </section>
-                    ) : activeTopPage === 'user-stats' ? (
+                    ) : authToken && activeTopPage === 'user-stats' ? (
             <section className="card lift" id="user-stats-page">
               {isUserStatsLoading ? <p className="muted">Loading user stats...</p> : null}
               {!isUserStatsLoading && !selectedUserStats ? <p className="muted">Select a user from a leaderboard to view stats.</p> : null}
@@ -4019,6 +4291,17 @@ export default function App() {
               {activeTopPage === 'contest' && contestPageId && selectedContest ? (
                 <section className="card lift" id="contest-workspace">
                   <h3>{selectedContest.type === 'BRACKET_NCAAM' ? 'Bracket Workspace' : 'Contest Workspace'}</h3>
+                  {!authToken && hasGuestDraftContent(guestDrafts[selectedContestId]) ? (
+                    <div className="row gap" style={{ marginBottom: '1rem' }}>
+                      <p className="muted" style={{ margin: 0 }}>Your picks are ready!</p>
+                      <button
+                        type="button"
+                        onClick={() => { setAuthMode('register'); setAuthModalContext('guest-submit'); setShowAuthModal(true); }}
+                      >
+                        Submit Your Picks
+                      </button>
+                    </div>
+                  ) : null}
                   {isGamesLoading ? <p className="muted">Loading contest games...</p> : null}
                   {!isGamesLoading && games.length === 0 ? <p className="muted">No games loaded for this contest yet.</p> : null}
 
@@ -4397,45 +4680,50 @@ export default function App() {
                       )}
                       {isStreakLoading ? <p className="muted">Loading your streak...</p> : null}
 
-                      {!isStreakLoading && !isViewingContestParticipantEntry && streakState?.activePick ? (
-                        <article className="card streakActivePick">
-                          <h4>Your Active Pick</h4>
-                          {streakState.activePick.propId ? (
-                            <p>
-                              <strong>{streakState.activePick.selectedOptionLabel}</strong> - {streakState.activePick.propLabel}
-                              <br />
-                              <span className="muted">{streakState.activePick.awayTeam} @ {streakState.activePick.homeTeam}</span>
-                            </p>
-                          ) : (
-                            <p>
-                              <strong>{streakState.activePick.pickedWinner}</strong> to{' '}
-                              {streakState.activePick.sport === 'SOCCER' &&
-                              streakState.activePick.favoriteTeam &&
-                              streakState.activePick.pickedWinner !== streakState.activePick.favoriteTeam
-                                ? 'win or tie'
-                                : 'win'}{' '}
-                              {streakState.activePick.awayTeam} @ {streakState.activePick.homeTeam}
-                            </p>
-                          )}
-                          <p className="muted">Starts {fmtDateEastern(streakState.activePick.startTime)} ET</p>
-                          {hasGameActuallyStarted(streakState.activePick.gameStatus, streakState.activePick.startTime, nowMs) ? (
-                            <button
-                              type="button"
-                              className="secondary"
-                              onClick={() => void onForfeitStreakPick(streakState.activePick!.id)}
-                              disabled={isViewingContestParticipantEntry}
-                            >
-                              Forfeit Pick
-                            </button>
-                          ) : (
-                            <p className="muted">
-                              {new Date(streakState.activePick.startTime).getTime() <= nowMs
-                                ? "This game is delayed and hasn't started yet - pick another game anytime, no forfeit needed."
-                                : 'Pick another game anytime before this one starts - no forfeit needed.'}
-                            </p>
-                          )}
-                        </article>
-                      ) : null}
+                      {!isStreakLoading && !isViewingContestParticipantEntry && (streakState?.activePick ?? guestActiveStreakPick) ? (() => {
+                        const effectiveActivePick = streakState?.activePick ?? guestActiveStreakPick!;
+                        return (
+                          <article className="card streakActivePick">
+                            <h4>Your Active Pick</h4>
+                            {effectiveActivePick.propId ? (
+                              <p>
+                                <strong>{effectiveActivePick.selectedOptionLabel}</strong> - {effectiveActivePick.propLabel}
+                                <br />
+                                <span className="muted">{effectiveActivePick.awayTeam} @ {effectiveActivePick.homeTeam}</span>
+                              </p>
+                            ) : (
+                              <p>
+                                <strong>{effectiveActivePick.pickedWinner}</strong> to{' '}
+                                {effectiveActivePick.sport === 'SOCCER' &&
+                                effectiveActivePick.favoriteTeam &&
+                                effectiveActivePick.pickedWinner !== effectiveActivePick.favoriteTeam
+                                  ? 'win or tie'
+                                  : 'win'}{' '}
+                                {effectiveActivePick.awayTeam} @ {effectiveActivePick.homeTeam}
+                              </p>
+                            )}
+                            <p className="muted">Starts {fmtDateEastern(effectiveActivePick.startTime)} ET</p>
+                            {!authToken ? (
+                              <p className="muted">Create an account to lock this pick in - until then, pick another game anytime.</p>
+                            ) : hasGameActuallyStarted(effectiveActivePick.gameStatus, effectiveActivePick.startTime, nowMs) ? (
+                              <button
+                                type="button"
+                                className="secondary"
+                                onClick={() => void onForfeitStreakPick(effectiveActivePick.id)}
+                                disabled={isViewingContestParticipantEntry}
+                              >
+                                Forfeit Pick
+                              </button>
+                            ) : (
+                              <p className="muted">
+                                {new Date(effectiveActivePick.startTime).getTime() <= nowMs
+                                  ? "This game is delayed and hasn't started yet - pick another game anytime, no forfeit needed."
+                                  : 'Pick another game anytime before this one starts - no forfeit needed.'}
+                              </p>
+                            )}
+                          </article>
+                        );
+                      })() : null}
 
                       {!isStreakLoading ? (
                         <>
@@ -4469,7 +4757,7 @@ export default function App() {
                               const gameProp = streakProps.find((prop) => prop.gameId === game.id);
                               const awayLogo = teamLogoUrlForSport(game.sport, game.awayTeam);
                               const homeLogo = teamLogoUrlForSport(game.sport, game.homeTeam);
-                              const activePick = isViewingContestParticipantEntry ? undefined : streakState?.activePick;
+                              const activePick = isViewingContestParticipantEntry ? undefined : (streakState?.activePick ?? guestActiveStreakPick ?? undefined);
                               const activePickStarted = activePick ? hasGameActuallyStarted(activePick.gameStatus, activePick.startTime, nowMs) : false;
                               const pickDisabled = isViewingContestParticipantEntry || (Boolean(activePick) && activePickStarted);
                               const isActiveGame = activePick?.gameId === game.id;
@@ -4730,7 +5018,6 @@ export default function App() {
             </>
           )}
         </>
-      )}
 
       <footer className="statusBar">
         <span key={status} className="statusMessage">{status}</span>

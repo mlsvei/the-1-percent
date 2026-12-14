@@ -439,7 +439,7 @@ contestsRouter.get('/contests/:contestId/games', async (req, res) => {
   res.json({ contestId: req.params.contestId, games: result.rows });
 });
 
-contestsRouter.get('/contests/:contestId/leaderboard', requireUser, async (req, res) => {
+contestsRouter.get('/contests/:contestId/leaderboard', async (req, res) => {
   await refreshContestStatuses(req.params.contestId);
 
   const contestResult = await query<{ id: string; name: string; type: string; status: string }>(
@@ -599,7 +599,7 @@ contestsRouter.get('/contests/:contestId/pick-percentages', async (req, res) => 
   res.json({ contestId: req.params.contestId, type: contest.type, rows: withPercentages });
 });
 
-contestsRouter.get('/leaderboards/top-one', requireUser, async (_req, res) => {
+contestsRouter.get('/leaderboards/top-one', async (_req, res) => {
   const rows = await query<{
     userId: string;
     displayName: string;
