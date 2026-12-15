@@ -3818,9 +3818,39 @@ export default function App() {
             </section>
           ) : (
             <>
+              {activeTopPage === 'home' && !contestPageId && !authToken ? (
+                <section className="card lift heroSection" id="home-hero">
+                  <p className="heroEyebrow">ARE YOU IN THE TOP 1%?</p>
+                  <h1 className="heroHeadline">Put your sports knowledge to the test.</h1>
+                  <p className="heroSubhead">
+                    Compete in free sports prediction contests, climb the leaderboards and prove you're better than 99% of fans.
+                  </p>
+                  <div className="heroActions">
+                    <button
+                      type="button"
+                      className="ctaBtn heroPrimaryBtn"
+                      onClick={() => {
+                        if (openForPicksContests.length > 0) {
+                          openContestPage(openForPicksContests[0].id);
+                        } else {
+                          scrollToSection('contests-page');
+                        }
+                      }}
+                    >
+                      Play For Free
+                    </button>
+                    <button type="button" className="secondary heroSecondaryBtn" onClick={() => scrollToSection('contests-page')}>
+                      Explore Contests
+                    </button>
+                  </div>
+                  <p className="muted heroFinePrint">No entry fees. No deposits. Just bragging rights and prizes.</p>
+                  <p className="muted heroFinePrint">Real prizes are coming to future contests - for now, it's all about leaderboard glory.</p>
+                </section>
+              ) : null}
+
               {activeTopPage === 'home' && !contestPageId ? (
                 <section className="card lift contestsOpenSection" id="contests-page">
-                  <h2>Open Now</h2>
+                  <h2>{authToken ? 'Open Now' : 'Featured Contests'}</h2>
                   <p className="muted">Pick now before these lock.</p>
                   {openForPicksContests.length === 0 ? (
                     <p className="muted">No contests open for picks right now.</p>
@@ -3892,20 +3922,48 @@ export default function App() {
                 </section>
               ) : null}
 
-              {activeTopPage === 'home' && !contestPageId && (upcomingDraftContests.length > 0 || PLANNED_UPCOMING_CONTESTS.length > 0) ? (
+              {activeTopPage === 'home' && !contestPageId && (!authToken || upcomingDraftContests.length > 0 || PLANNED_UPCOMING_CONTESTS.length > 0) ? (
                 <section className="card lift" id="upcoming-contests-page">
-                  <h2>Upcoming</h2>
-                  <ul className="list">
-                    {upcomingDraftContests.map((contest) => (
-                      <li key={contest.id}>
-                        {isContestCreator ? <button type="button" className="contestNameLink" onClick={() => openContestPage(contest.id)}>{contest.name}</button> : <strong>{contest.name}</strong>}
-                        <span>{contestTypeLabel(contest)} · Draft</span>
-                      </li>
-                    ))}
-                    {PLANNED_UPCOMING_CONTESTS.map((name) => (
-                      <li key={name}><strong>{name}</strong><span className="muted">Planned</span></li>
-                    ))}
-                  </ul>
+                  <h2>Upcoming Contests</h2>
+                  {upcomingDraftContests.length === 0 && PLANNED_UPCOMING_CONTESTS.length === 0 ? (
+                    <p className="muted">More contests are on the way - check back soon.</p>
+                  ) : (
+                    <ul className="list">
+                      {upcomingDraftContests.map((contest) => (
+                        <li key={contest.id}>
+                          {isContestCreator ? <button type="button" className="contestNameLink" onClick={() => openContestPage(contest.id)}>{contest.name}</button> : <strong>{contest.name}</strong>}
+                          <span>{contestTypeLabel(contest)} · Draft</span>
+                        </li>
+                      ))}
+                      {PLANNED_UPCOMING_CONTESTS.map((name) => (
+                        <li key={name}><strong>{name}</strong><span className="muted">Planned</span></li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              ) : null}
+
+              {activeTopPage === 'home' && !contestPageId && !authToken ? (
+                <section className="card lift" id="how-it-works-page">
+                  <h2>How It Works</h2>
+                  <ol className="howItWorksList">
+                    <li>
+                      <strong>Pick a contest.</strong>
+                      <span className="muted">Browse free sports prediction contests across every sport - NFL, NBA, NHL, soccer brackets and more.</span>
+                    </li>
+                    <li>
+                      <strong>Make your picks.</strong>
+                      <span className="muted">Call winners, rank your confidence, fill out a bracket, or build a Streak - no account needed to try it out.</span>
+                    </li>
+                    <li>
+                      <strong>Climb the leaderboard.</strong>
+                      <span className="muted">See how your picks stack up against everyone else in real time.</span>
+                    </li>
+                    <li>
+                      <strong>Create a free account to go official.</strong>
+                      <span className="muted">Save your picks, track your record, join groups, and compete for the Top 1%.</span>
+                    </li>
+                  </ol>
                 </section>
               ) : null}
 
