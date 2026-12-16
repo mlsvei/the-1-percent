@@ -325,8 +325,11 @@ export default function App() {
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [showPassword, setShowPassword] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
+  const [resetToken, setResetToken] = useState('');
+  const [forgotEmailSent, setForgotEmailSent] = useState(false);
+  const [legalDoc, setLegalDoc] = useState<'terms' | 'privacy' | null>(null);
   const [currentUserEmail, setCurrentUserEmail] = useState('');
   const [isContestCreator, setIsContestCreator] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -773,7 +776,6 @@ export default function App() {
     setDisplayName('');
     setEmail('');
     setPassword('');
-    setConfirmPassword('');
     setCurrentUserEmail('');
     setIsContestCreator(false);
     setContests([]);
@@ -1227,6 +1229,17 @@ export default function App() {
     setCurrentUserEmail(me.email);
     setIsContestCreator(isCreator);
   }
+
+  // A password-reset email link lands here with ?resetToken=... - open
+  // straight into the reset-password step of the auth modal.
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.search).get('resetToken');
+    if (!token) return;
+    setResetToken(token);
+    setAuthMode('reset');
+    setAuthModalContext('nav');
+    setShowAuthModal(true);
+  }, []);
 
   useEffect(() => {
     if (!authToken) return;
@@ -1813,9 +1826,61 @@ export default function App() {
     });
   }, [isStraightPickemContest, savedPicks]);
 
+  function completeSignIn(auth: { token: string; user: { id: string; displayName: string; email: string } }, successMessage: string) {
+    localStorage.setItem(AUTH_TOKEN_KEY, auth.token);
+    localStorage.removeItem(LEGACY_USER_KEY);
+    setAuthToken(auth.token);
+    setUserId(auth.user.id);
+    setDisplayName(auth.user.displayName);
+    setCurrentUserEmail(auth.user.email);
+    setPassword('');
+    setShowAuthModal(false);
+
+    const hadGuestDrafts = Object.values(guestDrafts).some(hasGuestDraftContent);
+    if (hadGuestDrafts) {
+      void replayGuestDrafts(auth.token).then(() => setStatus('Picks submitted - welcome aboard!'));
+    } else {
+      setStatus(successMessage);
+    }
+  }
+
   async function onLogin(e: FormEvent) {
     e.preventDefault();
     setError('');
+
+    if (authMode === 'forgot') {
+      const normalizedEmail = email.trim().toLowerCase();
+      if (!normalizedEmail) {
+        setError('Enter your email.');
+        return;
+      }
+      try {
+        await api.forgotPassword(normalizedEmail);
+        setForgotEmailSent(true);
+      } catch (err) {
+        handleAppError(err);
+      }
+      return;
+    }
+
+    if (authMode === 'reset') {
+      if (password.length < 8) {
+        setError('Password must be at least 8 characters.');
+        return;
+      }
+      try {
+        const auth = await api.resetPassword(resetToken, password);
+        setResetToken('');
+        const next = new URL(window.location.href);
+        next.searchParams.delete('resetToken');
+        window.history.replaceState({}, '', next.toString());
+        completeSignIn(auth, "Password reset - you're signed in.");
+      } catch (err) {
+        handleAppError(err);
+      }
+      return;
+    }
+
     try {
       const normalizedEmail = email.trim().toLowerCase();
       if (!normalizedEmail) {
@@ -1837,31 +1902,11 @@ export default function App() {
           setError('Password must be at least 8 characters.');
           return;
         }
-        if (password !== confirmPassword) {
-          setError('Passwords do not match.');
-          return;
-        }
         auth = await api.register(normalizedEmail, password, displayName.trim());
+        completeSignIn(auth, 'Account created.');
       } else {
         auth = await api.login(normalizedEmail, password);
-      }
-
-      localStorage.setItem(AUTH_TOKEN_KEY, auth.token);
-      localStorage.removeItem(LEGACY_USER_KEY);
-      setAuthToken(auth.token);
-      setUserId(auth.user.id);
-      setDisplayName(auth.user.displayName);
-      setCurrentUserEmail(auth.user.email);
-      setPassword('');
-      setConfirmPassword('');
-      setShowAuthModal(false);
-
-      const hadGuestDrafts = Object.values(guestDrafts).some(hasGuestDraftContent);
-      if (hadGuestDrafts) {
-        await replayGuestDrafts(auth.token);
-        setStatus('Picks submitted - welcome aboard!');
-      } else {
-        setStatus(authMode === 'register' ? 'Account created.' : 'Logged in.');
+        completeSignIn(auth, 'Logged in.');
       }
     } catch (err) {
       handleAppError(err);
@@ -2813,10 +2858,25 @@ export default function App() {
       {showAuthModal ? (
         <div className="modalOverlay" role="dialog" aria-modal="true">
           <section className="card lift modalCard">
-            <button type="button" className="iconBtn modalClose" aria-label="Close" onClick={() => setShowAuthModal(false)}>
+            <button
+              type="button"
+              className="iconBtn modalClose"
+              aria-label="Close"
+              onClick={() => {
+                setShowAuthModal(false);
+                setError('');
+                setForgotEmailSent(false);
+                if (authMode === 'forgot' || authMode === 'reset') setAuthMode('login');
+              }}
+            >
               &times;
             </button>
-            {authModalContext === 'guest-submit' ? (
+
+            {authMode === 'reset' ? (
+              <h2>Reset Your Password</h2>
+            ) : authMode === 'forgot' ? (
+              <h2>Reset Password</h2>
+            ) : authModalContext === 'guest-submit' ? (
               <>
                 <h2>Your picks are ready!</h2>
                 <p className="muted">Create your free account to submit your predictions and compete on the leaderboard.</p>
@@ -2824,25 +2884,118 @@ export default function App() {
             ) : (
               <h2>{authMode === 'login' ? 'Sign In' : 'Create Account'}</h2>
             )}
-            <div className="row gap" style={{ marginBottom: '1rem' }}>
-              <button type="button" className={authMode === 'login' ? '' : 'secondary'} onClick={() => { setAuthMode('login'); setError(''); }}>
-                Sign In
-              </button>
-              <button type="button" className={authMode === 'register' ? '' : 'secondary'} onClick={() => { setAuthMode('register'); setError(''); }}>
-                Create Account
-              </button>
-            </div>
-            <form onSubmit={onLogin} className="grid">
-              {authMode === 'register' ? (
-                <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Display name" maxLength={24} required />
-              ) : null}
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" required />
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" required />
-              {authMode === 'register' ? (
-                <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Confirm password" required />
-              ) : null}
-              <button type="submit">{authMode === 'login' ? 'Enter App' : 'Create Account'}</button>
-            </form>
+
+            {authMode === 'login' || authMode === 'register' ? (
+              <div className="row gap" style={{ marginBottom: '1rem' }}>
+                <button type="button" className={authMode === 'login' ? '' : 'secondary'} onClick={() => { setAuthMode('login'); setError(''); }}>
+                  Sign In
+                </button>
+                <button type="button" className={authMode === 'register' ? '' : 'secondary'} onClick={() => { setAuthMode('register'); setError(''); }}>
+                  Create Account
+                </button>
+              </div>
+            ) : null}
+
+            {authMode === 'forgot' && forgotEmailSent ? (
+              <div className="grid">
+                <p className="muted">If an account exists for {email.trim().toLowerCase()}, we've sent a password reset link to it.</p>
+                <button type="button" className="contestNameLink" onClick={() => { setAuthMode('login'); setForgotEmailSent(false); setError(''); }}>
+                  Back to Sign In
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={onLogin} className="grid">
+                {authMode === 'register' ? (
+                  <label className="fieldLabel">
+                    Display name
+                    <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Display name" maxLength={24} required />
+                  </label>
+                ) : null}
+
+                {authMode !== 'reset' ? (
+                  <label className="fieldLabel">
+                    Email
+                    <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" required />
+                  </label>
+                ) : null}
+
+                {authMode !== 'forgot' ? (
+                  <label className="fieldLabel">
+                    {authMode === 'reset' ? 'New password' : 'Password'}
+                    <div className="passwordFieldWrap">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={authMode === 'reset' ? 'New password' : 'Password'}
+                        required
+                      />
+                      <button type="button" className="passwordToggleBtn" onClick={() => setShowPassword((v) => !v)}>
+                        {showPassword ? 'Hide' : 'Show'}
+                      </button>
+                    </div>
+                  </label>
+                ) : null}
+
+                {authMode === 'login' ? (
+                  <div className="forgotPasswordRow">
+                    <button type="button" className="contestNameLink" onClick={() => { setAuthMode('forgot'); setError(''); }}>
+                      Forgot password?
+                    </button>
+                  </div>
+                ) : null}
+
+                {error ? <p className="error">{error}</p> : null}
+
+                {authMode === 'register' ? (
+                  <p className="muted legalNote">
+                    By creating an account, you agree to our{' '}
+                    <button type="button" className="contestNameLink" onClick={() => setLegalDoc('terms')}>Terms of Service</button>{' '}
+                    and{' '}
+                    <button type="button" className="contestNameLink" onClick={() => setLegalDoc('privacy')}>Privacy Policy</button>.
+                  </p>
+                ) : null}
+
+                <button type="submit">
+                  {authMode === 'login'
+                    ? 'Sign In'
+                    : authMode === 'register'
+                    ? 'Create Account'
+                    : authMode === 'forgot'
+                    ? 'Send Reset Link'
+                    : 'Reset Password'}
+                </button>
+              </form>
+            )}
+          </section>
+        </div>
+      ) : null}
+
+      {legalDoc ? (
+        <div className="modalOverlay" role="dialog" aria-modal="true">
+          <section className="card lift modalCard">
+            <button type="button" className="iconBtn modalClose" aria-label="Close" onClick={() => setLegalDoc(null)}>
+              &times;
+            </button>
+            {legalDoc === 'terms' ? (
+              <>
+                <h2>Terms of Service</h2>
+                <p className="muted">Last updated December 2026 - draft placeholder, not final legal copy.</p>
+                <p>The 1% is a free-to-play sports prediction game. There are no entry fees, no deposits, and no real-money wagering of any kind - picks are for leaderboard standing and bragging rights only.</p>
+                <p>You must provide accurate account information and are responsible for activity under your account. Don't attempt to manipulate leaderboards, create multiple accounts to gain an advantage, or disrupt the service for other players.</p>
+                <p>Contests, scoring rules, and any future prizes are subject to change at our discretion. We may suspend accounts that violate these terms.</p>
+                <p>This is placeholder copy and should be reviewed and replaced with real legal terms before relying on it.</p>
+              </>
+            ) : (
+              <>
+                <h2>Privacy Policy</h2>
+                <p className="muted">Last updated December 2026 - draft placeholder, not final legal copy.</p>
+                <p>We collect the information you give us when you create an account (email, display name, password) and the picks and activity you generate while using The 1%.</p>
+                <p>We use this information to run the contests, show leaderboards, and improve the product. We don't sell your personal information.</p>
+                <p>Password reset and account emails are sent through a third-party transactional email provider solely to deliver those messages.</p>
+                <p>This is placeholder copy and should be reviewed and replaced with a real privacy policy before relying on it.</p>
+              </>
+            )}
           </section>
         </div>
       ) : null}
@@ -5077,10 +5230,12 @@ export default function App() {
           )}
         </>
 
-      <footer className="statusBar">
-        <span key={status} className="statusMessage">{status}</span>
-        {error ? <span key={error} className="error statusMessage">{error}</span> : null}
-      </footer>
+      {!showAuthModal ? (
+        <footer className="statusBar">
+          <span key={status} className="statusMessage">{status}</span>
+          {error ? <span key={error} className="error statusMessage">{error}</span> : null}
+        </footer>
+      ) : null}
     </div>
   );
 }

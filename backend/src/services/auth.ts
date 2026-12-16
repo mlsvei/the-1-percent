@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { config } from '../config.js';
 import { query } from '../db.js';
 
@@ -109,4 +109,45 @@ export async function ensureAuthTables() {
       updated_at timestamptz not null default now()
     )
   `);
+}
+
+const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
+
+function hashResetToken(rawToken: string): string {
+  return createHash('sha256').update(rawToken).digest('hex');
+}
+
+export async function ensurePasswordResetTable() {
+  await query(`
+    create table if not exists password_reset_tokens (
+      id uuid primary key,
+      user_id uuid not null references users(id) on delete cascade,
+      token_hash text not null unique,
+      expires_at timestamptz not null,
+      used_at timestamptz,
+      created_at timestamptz not null default now()
+    )
+  `);
+}
+
+export async function createPasswordResetToken(userId: string): Promise<string> {
+  const rawToken = randomBytes(32).toString('base64url');
+  const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MS).toISOString();
+  await query(
+    'insert into password_reset_tokens (id, user_id, token_hash, expires_at) values ($1, $2, $3, $4)',
+    [randomUUID(), userId, hashResetToken(rawToken), expiresAt]
+  );
+  return rawToken;
+}
+
+export async function consumePasswordResetToken(rawToken: string): Promise<string | null> {
+  const tokenHash = hashResetToken(rawToken);
+  const result = await query<{ userId: string }>(
+    `update password_reset_tokens
+     set used_at = now()
+     where token_hash = $1 and used_at is null and expires_at > now()
+     returning user_id as "userId"`,
+    [tokenHash]
+  );
+  return result.rows[0]?.userId ?? null;
 }

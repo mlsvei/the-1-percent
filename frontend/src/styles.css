@@ -163,6 +163,52 @@ h3 {
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
 }
 
+.fieldLabel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.passwordFieldWrap {
+  position: relative;
+  display: flex;
+}
+
+.passwordFieldWrap input {
+  padding-right: 64px;
+}
+
+.passwordToggleBtn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  padding: 4px 8px;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.passwordToggleBtn:hover {
+  color: var(--ink);
+}
+
+.legalNote {
+  font-size: 0.78rem;
+  margin: 2px 0 0;
+}
+
+.forgotPasswordRow {
+  text-align: right;
+  margin-top: -2px;
+}
+
 .heroSection {
   text-align: center;
   padding: 40px 24px;

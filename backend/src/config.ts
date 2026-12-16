@@ -93,5 +93,10 @@ export const config = {
   jwt: {
     secret: readOptionalEnv('APP_JWT_SECRET'),
     tokenTtlHours: readNumberEnv('APP_JWT_TTL_HOURS', 24 * 30)
+  },
+  appBaseUrl: readOptionalEnv('APP_BASE_URL', 'http://localhost:5173'),
+  email: {
+    resendApiKey: readOptionalEnv('RESEND_API_KEY'),
+    fromAddress: readOptionalEnv('EMAIL_FROM_ADDRESS', 'The 1% <onboarding@resend.dev>')
   }
 };

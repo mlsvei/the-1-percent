@@ -24,3 +24,9 @@ services:
         sync: false
       - key: SPORTSDATAAPI_KEY
         sync: false
+      - key: APP_BASE_URL
+        value: https://app.the1percentpicks.com
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM_ADDRESS
+        sync: false

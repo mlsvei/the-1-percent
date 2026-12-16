@@ -452,6 +452,20 @@ export const api = {
     return request<AuthUser>('/auth/me', {}, authToken);
   },
 
+  async forgotPassword(email: string) {
+    return request<{ ok: true }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email })
+    });
+  },
+
+  async resetPassword(token: string, newPassword: string) {
+    return request<AuthResponse>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, newPassword })
+    });
+  },
+
   async contests() {
     return request<{ contests: Contest[] }>('/contests');
   },
