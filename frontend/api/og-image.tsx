@@ -43,7 +43,7 @@ export default async function handler(req: Request): Promise<Response> {
         <div style={{ fontSize: 56, fontWeight: 800, textAlign: 'center', padding: '0 80px' }}>{name}</div>
         {contest ? (
           <div style={{ fontSize: 28, marginTop: 24, color: '#cbb98a' }}>
-            {entryCount} {entryCount === 1 ? 'Entry' : 'Entries'}
+            {`${entryCount} ${entryCount === 1 ? 'Entry' : 'Entries'}`}
           </div>
         ) : null}
       </div>
