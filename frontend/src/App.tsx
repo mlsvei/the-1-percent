@@ -3862,9 +3862,22 @@ export default function App() {
                       return sortDir === 'desc' ? bv - av : av - bv;
                     });
                     const sortArrow = (key: 'topOne' | 'topTen' | 'contestsEntered') => (sortKey === key ? (sortDir === 'desc' ? ' ▼' : ' ▲') : '');
-                    const ownTopOneIndex = sortedTopOneRows.findIndex((row) => row.userId === userId);
-                    const ownTopOneRow = ownTopOneIndex >= 0 ? sortedTopOneRows[ownTopOneIndex] : null;
-                    const renderTopOneRow = (row: (typeof sortedTopOneRows)[number], rank: number, isYou: boolean) => {
+                    // National rank is always standing on the Top 1% Finishes
+                    // count specifically (the column sort buttons above only
+                    // change which order rows are browsed in) - and equal
+                    // counts must share a rank (standard "1, 2, 2, 4"
+                    // competition ranking) rather than being split across
+                    // consecutive numbers just because of array order.
+                    const byTopOneDesc = [...topOneAggregateRows].sort((a, b) => b.topOneCount - a.topOneCount);
+                    const rankByUserId = new Map<string, number>();
+                    byTopOneDesc.forEach((row, index) => {
+                      const tiedWithPrevious = index > 0 && row.topOneCount === byTopOneDesc[index - 1].topOneCount;
+                      const rank = tiedWithPrevious ? rankByUserId.get(byTopOneDesc[index - 1].userId)! : index + 1;
+                      rankByUserId.set(row.userId, rank);
+                    });
+                    const ownTopOneRow = sortedTopOneRows.find((row) => row.userId === userId) ?? null;
+                    const renderTopOneRow = (row: (typeof sortedTopOneRows)[number], isYou: boolean) => {
+                      const rank = rankByUserId.get(row.userId)!;
                       return (
                         <li key={`${row.userId}${isYou ? '-you' : ''}`} className={'topOneGlobalRow' + (isYou ? ' isYourEntry' : '')}>
                           <span className="leaderboardRank">{rank}</span>
@@ -3892,12 +3905,12 @@ export default function App() {
                           <>
                             <div className="leaderboardYourEntryLabel">Your Entry</div>
                             <ol className="list topOneGlobalList leaderboardYourEntryList">
-                              {renderTopOneRow(ownTopOneRow, ownTopOneIndex + 1, true)}
+                              {renderTopOneRow(ownTopOneRow, true)}
                             </ol>
                           </>
                         ) : null}
                         <ol className="list topOneGlobalList">
-                          {sortedTopOneRows.map((row, index) => renderTopOneRow(row, index + 1, row.userId === userId))}
+                          {sortedTopOneRows.map((row) => renderTopOneRow(row, row.userId === userId))}
                         </ol>
                       </div>
                     );
