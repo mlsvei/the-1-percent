@@ -62,6 +62,9 @@ export type Contest = {
   startsAt: string;
   lockMode: 'PER_GAME' | 'FULL_BRACKET' | 'PER_ROUND';
   status: string;
+  slug?: string | null;
+  description?: string | null;
+  entryCount?: number;
   startTime?: string;
   lockAt?: string;
   endAt?: string;
@@ -468,6 +471,18 @@ export const api = {
 
   async contests() {
     return request<{ contests: Contest[] }>('/contests');
+  },
+
+  async contestBySlug(slug: string) {
+    return request<{ contest: Contest }>(`/contests/by-slug/${encodeURIComponent(slug)}`);
+  },
+
+  async updateContestShare(authToken: string, contestId: string, updates: { slug?: string; description?: string | null }) {
+    return request<{ id: string; slug: string; description: string | null }>(
+      `/contests/${contestId}/share`,
+      { method: 'PATCH', body: JSON.stringify(updates) },
+      authToken
+    );
   },
 
   async adminContests(userId: string) {

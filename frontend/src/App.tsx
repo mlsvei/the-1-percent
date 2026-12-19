@@ -63,6 +63,16 @@ type BracketDraftRow = {
 type AppPage = 'home' | 'entries' | 'contest' | 'leaderboards' | 'groups' | 'group-detail' | 'user-stats' | 'profile';
 type StatsReturnPage = Exclude<AppPage, 'user-stats'>;
 
+// A shared contest link looks like /nfl - a single bare path segment with
+// no dot (so static assets like /logo-the-1-percent.png are never mistaken
+// for one) and no slashes. Resolving it to a real contest needs an async
+// lookup (see the sharedSlug effect), so this only recognizes the shape.
+function readSharedSlugFromPath(): string {
+  const path = window.location.pathname.replace(/^\/+|\/+$/g, '');
+  if (!path || path.includes('/') || path.includes('.')) return '';
+  return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(path) ? path : '';
+}
+
 // Read once at module load so the very first render already reflects the
 // refreshed URL - no page flashes to Home before correcting itself.
 function parseInitialPageState() {
@@ -71,6 +81,7 @@ function parseInitialPageState() {
   const page = params.get('page') ?? '';
   const groupId = params.get('groupId') ?? '';
   const statsUserId = params.get('statsUserId') ?? '';
+  const sharedSlug = readSharedSlugFromPath();
 
   let initialPage: AppPage = 'home';
   if (page === 'group-detail' && groupId && contestId) initialPage = 'group-detail';
@@ -79,8 +90,12 @@ function parseInitialPageState() {
   else if (page === 'groups') initialPage = 'groups';
   else if (page === 'entries' || page === 'profile') initialPage = page;
   else if (contestId) initialPage = 'contest';
+  // Optimistic: assume the slug resolves so there's no homepage flash
+  // before snapping to the contest. The sharedSlug effect corrects course
+  // (back to Home) if it turns out not to be a real contest.
+  else if (sharedSlug) initialPage = 'contest';
 
-  return { initialPage, contestId, groupId, statsUserId };
+  return { initialPage, contestId, groupId, statsUserId, sharedSlug };
 }
 
 const INITIAL_URL_STATE = parseInitialPageState();
@@ -349,6 +364,11 @@ export default function App() {
 
   const [selectedContestId, setSelectedContestId] = useState(INITIAL_URL_STATE.initialPage === 'contest' ? INITIAL_URL_STATE.contestId : '');
   const [contestPageId, setContestPageId] = useState(INITIAL_URL_STATE.initialPage === 'contest' ? INITIAL_URL_STATE.contestId : '');
+  // Set when the visitor arrived via a shared pretty link (/nfl) rather
+  // than by clicking around inside the app - shows the teaser landing
+  // page below instead of jumping straight into the workspace.
+  const [arrivedViaSharedLink, setArrivedViaSharedLink] = useState(Boolean(INITIAL_URL_STATE.sharedSlug));
+  const [landingDismissed, setLandingDismissed] = useState(false);
   const [showMyGroupsPanel, setShowMyGroupsPanel] = useState(false);
   const [activeTopPage, setActiveTopPage] = useState<AppPage>(INITIAL_URL_STATE.initialPage);
   const [marchBracketZoom, setMarchBracketZoom] = useState(100);
@@ -404,6 +424,9 @@ export default function App() {
   const [cloneSeason, setCloneSeason] = useState('');
   const [cloneStartsAt, setCloneStartsAt] = useState('');
   const [cloneIncludeGames, setCloneIncludeGames] = useState(true);
+  const [shareSlugDraft, setShareSlugDraft] = useState('');
+  const [shareDescriptionDraft, setShareDescriptionDraft] = useState('');
+  const [isSavingShare, setIsSavingShare] = useState(false);
   const [newContestName, setNewContestName] = useState('');
   const [newContestType, setNewContestType] = useState<'PICKEM_NFL' | 'PICKEM_NBA' | 'PICKEM_NHL' | 'BRACKET_NCAAM' | 'STREAK'>('STREAK');
   const [newContestSeason, setNewContestSeason] = useState('');
@@ -452,6 +475,10 @@ export default function App() {
     () => contests.find((contest) => contest.id === selectedContestId),
     [contests, selectedContestId]
   );
+  // Shown instead of the full workspace the first time someone follows a
+  // shared contest link, for both guests and already-registered users.
+  const showContestTeaser =
+    arrivedViaSharedLink && activeTopPage === 'contest' && Boolean(contestPageId) && Boolean(selectedContest) && !landingDismissed;
   const selectedGroupContest = useMemo(
     () => contests.find((contest) => contest.id === selectedGroupContestId),
     [contests, selectedGroupContestId]
@@ -768,7 +795,7 @@ export default function App() {
     return `${baseMessage} Auto-cleared ${clearedCount} downstream ${clearedCount === 1 ? 'pick' : 'picks'}.`;
   }
 
-  function performLogout(statusMessage: string) {
+  function performLogout(statusMessage: string, options: { preserveNavigation?: boolean } = {}) {
     localStorage.removeItem(AUTH_TOKEN_KEY);
     localStorage.removeItem(LEGACY_USER_KEY);
     setAuthToken('');
@@ -778,7 +805,6 @@ export default function App() {
     setPassword('');
     setCurrentUserEmail('');
     setIsContestCreator(false);
-    setContests([]);
     setGroups([]);
     setEntries([]);
     setGames([]);
@@ -789,18 +815,26 @@ export default function App() {
     setSelectedLeaderboardEntry(null);
     setLeaderboardEntryContestId('');
     setContestViewEntry(null);
-    setSelectedContestId('');
-    setContestPageId('');
-    setSelectedGroupId('');
-    setSelectedGroupContestId('');
-    setActiveTopPage('home');
+    // An explicit "Log Out" click resets navigation back to Home, which is
+    // the expected behavior there. But a stale/expired token found while
+    // viewing a guest-accessible page (e.g. a shared contest link) should
+    // just fall back to viewing it as a guest, not kick them off the page
+    // they came for.
+    if (!options.preserveNavigation) {
+      setContests([]);
+      setSelectedContestId('');
+      setContestPageId('');
+      setSelectedGroupId('');
+      setSelectedGroupContestId('');
+      setActiveTopPage('home');
+    }
     setError('');
     setStatus(statusMessage);
   }
 
   function handleAppError(err: unknown) {
     if (err instanceof ApiRequestError && err.status === 401) {
-      performLogout('Session expired. Please log in again.');
+      performLogout('Session expired. Please log in again.', { preserveNavigation: true });
       return;
     }
     setError(err instanceof Error ? err.message : 'Unexpected error.');
@@ -1241,6 +1275,26 @@ export default function App() {
     setShowAuthModal(true);
   }, []);
 
+  // A shared contest link (/nfl) needs an async lookup to resolve to a
+  // real contestId - everything else about how it's treated afterward
+  // (guest-safe rendering, URL sync, etc.) is identical to the existing
+  // ?contestId= entry point.
+  useEffect(() => {
+    const slug = INITIAL_URL_STATE.sharedSlug;
+    if (!slug || INITIAL_URL_STATE.contestId) return;
+    api
+      .contestBySlug(slug)
+      .then((data) => {
+        setSelectedContestId(data.contest.id);
+        setContestPageId(data.contest.id);
+      })
+      .catch(() => {
+        // Not a real contest slug - fall back to the normal homepage.
+        setArrivedViaSharedLink(false);
+        setActiveTopPage('home');
+      });
+  }, []);
+
   useEffect(() => {
     if (!authToken) return;
     refreshAll().catch((err: Error) => handleAppError(err));
@@ -1499,6 +1553,12 @@ export default function App() {
     setCloneStartsAt(toLocalDateTimeValue(nextStart.toISOString()));
     setCloneIncludeGames(true);
   }, [selectedContest?.id]);
+
+  useEffect(() => {
+    if (!selectedContest) return;
+    setShareSlugDraft(selectedContest.slug ?? '');
+    setShareDescriptionDraft(selectedContest.description ?? '');
+  }, [selectedContest?.id, selectedContest?.slug, selectedContest?.description]);
 
   useEffect(() => {
     if (!selectedLeaderboardContestId) return;
@@ -2466,6 +2526,32 @@ export default function App() {
       openContestPage(created.id);
     } catch (err) {
       handleAppError(err);
+    }
+  }
+
+  async function onSaveContestShare(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedContestId) return;
+
+    const slug = shareSlugDraft.trim().toLowerCase();
+    if (!slug) {
+      setError('Enter a URL slug.');
+      return;
+    }
+
+    setError('');
+    setIsSavingShare(true);
+    try {
+      await api.updateContestShare(authToken, selectedContestId, {
+        slug,
+        description: shareDescriptionDraft.trim() || null
+      });
+      await refreshAll(authToken, selectedContestId);
+      setStatus('Sharing details saved.');
+    } catch (err) {
+      handleAppError(err);
+    } finally {
+      setIsSavingShare(false);
     }
   }
 
@@ -4171,7 +4257,32 @@ export default function App() {
                 </details>
               ) : null}
 
-              {activeTopPage === 'contest' && contestPageId && selectedContest ? (() => {
+              {showContestTeaser ? (() => {
+                if (!selectedContest) return null;
+                const lockTarget = selectedContest.lockMode === 'PER_GAME'
+                  ? (selectedContest.nextGameLockAt || selectedContest.lockAt)
+                  : selectedContest.lockAt;
+                const entryCount = selectedContest.entryCount ?? 0;
+
+                return (
+                  <section className="card lift contestTeaser" id="contest-teaser">
+                    <span className={'statusPill statusPill-' + selectedContest.status.toLowerCase()}>{selectedContest.status}</span>
+                    <h2 className="contestTeaserTitle">{selectedContest.name}</h2>
+                    <p className="contestTeaserMeta">{entryCount} {entryCount === 1 ? 'Entry' : 'Entries'}</p>
+                    {selectedContest.status === 'OPEN' && lockTarget ? (
+                      <p className="contestTeaserMeta">Locks in <LiveCountdown targetIso={lockTarget} /></p>
+                    ) : null}
+                    <p className="contestTeaserDescription">
+                      {selectedContest.description || `Make your picks in ${contestTypeLabel(selectedContest)} and climb the leaderboard.`}
+                    </p>
+                    <button type="button" className="ctaBtn contestTeaserCta" onClick={() => setLandingDismissed(true)}>
+                      Make Your Picks
+                    </button>
+                  </section>
+                );
+              })() : null}
+
+              {activeTopPage === 'contest' && contestPageId && selectedContest && !showContestTeaser ? (() => {
                 const primaryAction = contestPrimaryAction(selectedContest);
                 const primaryOnClick = primaryAction.label === 'View Leaderboard'
                   ? () => openContestLeaderboard(selectedContest.id)
@@ -4335,7 +4446,7 @@ export default function App() {
 
 
 
-              {activeTopPage === 'contest' && contestPageId && selectedContest && isContestCreator ? (
+              {activeTopPage === 'contest' && contestPageId && selectedContest && isContestCreator && !showContestTeaser ? (
                 <details className="card lift collapsibleCard adminPanel" id="contest-admin-status">
                   <summary><h3>Admin Tools</h3></summary>
                   <h4 className="adminSubheading">System Status</h4>
@@ -4396,6 +4507,40 @@ export default function App() {
                         <span>Copy games from source contest</span>
                       </label>
                       <button type="submit">Clone Contest</button>
+                    </form>
+
+                    <form className="stack" onSubmit={onSaveContestShare}>
+                      <h4>Sharing</h4>
+                      <label className="fieldLabel" htmlFor="share-slug-input">URL slug</label>
+                      <input
+                        id="share-slug-input"
+                        value={shareSlugDraft}
+                        onChange={(e) => setShareSlugDraft(e.target.value)}
+                        placeholder="nfl"
+                      />
+                      <label className="fieldLabel" htmlFor="share-description-input">Description</label>
+                      <textarea
+                        id="share-description-input"
+                        value={shareDescriptionDraft}
+                        onChange={(e) => setShareDescriptionDraft(e.target.value)}
+                        placeholder="Pick the winners of this week's games. The most correct predictions wins."
+                        rows={3}
+                      />
+                      <div className="row gap">
+                        <input readOnly value={`${window.location.origin}/${shareSlugDraft.trim().toLowerCase() || selectedContest.slug || ''}`} />
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => {
+                            const url = `${window.location.origin}/${shareSlugDraft.trim().toLowerCase() || selectedContest.slug || ''}`;
+                            void navigator.clipboard.writeText(url);
+                            setStatus('Link copied.');
+                          }}
+                        >
+                          Copy Link
+                        </button>
+                      </div>
+                      <button type="submit" disabled={isSavingShare}>{isSavingShare ? 'Saving...' : 'Save Sharing Details'}</button>
                     </form>
 
                     <div className="stack">
@@ -4499,7 +4644,7 @@ export default function App() {
                 </details>
               ) : null}
 
-              {activeTopPage === 'contest' && contestPageId && selectedContest ? (
+              {activeTopPage === 'contest' && contestPageId && selectedContest && !showContestTeaser ? (
                 <section className="card lift" id="contest-workspace">
                   <h3>{selectedContest.type === 'BRACKET_NCAAM' ? 'Bracket Workspace' : 'Contest Workspace'}</h3>
                   {!authToken && hasGuestDraftContent(guestDrafts[selectedContestId]) ? (

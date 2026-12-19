@@ -9,6 +9,7 @@ import { refreshContestStatuses } from '../services/contest-status.js';
 import { buildUpcomingSpotMatches } from '../services/cbb-spot-matcher.js';
 import { requireContestCreator } from '../middleware/require-contest-creator.js';
 import { requireUser } from '../middleware/require-user.js';
+import { ensureContestShareColumns, generateUniqueSlug, isValidSlug } from '../services/contest-share.js';
 import type { AuthenticatedRequest } from '../types.js';
 
 export const contestsRouter = Router();
@@ -53,6 +54,11 @@ const setContestStatusSchema = z.object({
   status: z.enum(['DRAFT', 'OPEN'])
 });
 
+const updateContestShareSchema = z.object({
+  slug: z.string().min(1).max(60).optional(),
+  description: z.string().max(500).nullable().optional()
+});
+
 const overrideGameResultSchema = z
   .object({
     status: z.string().min(1).optional(),
@@ -85,12 +91,15 @@ contestsRouter.post('/contests', requireUser, requireContestCreator, async (req,
     await ensureStreakSchema();
   }
 
+  await ensureContestShareColumns();
+
   const contestId = randomUUID();
   const { groupIds, status, ...contest } = parsed.data;
+  const slug = await generateUniqueSlug(contest.name);
 
   await query(
-    `insert into contests (id, name, type, season, starts_at, lock_mode, scoring_config, status)
-     values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    `insert into contests (id, name, type, season, starts_at, lock_mode, scoring_config, status, slug)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
     [
       contestId,
       contest.name,
@@ -99,7 +108,8 @@ contestsRouter.post('/contests', requireUser, requireContestCreator, async (req,
       contest.startsAt,
       contest.lockMode,
       JSON.stringify(contest.scoringConfig),
-      status
+      status,
+      slug
     ]
   );
 
@@ -148,9 +158,12 @@ contestsRouter.post('/contests/:contestId/clone', requireUser, requireContestCre
     ingestDisabled: includeGames ? false : true
   };
 
+  await ensureContestShareColumns();
+  const cloneSlug = await generateUniqueSlug(parsed.data.name);
+
   await query(
-    `insert into contests (id, name, type, season, starts_at, lock_mode, scoring_config, status)
-     values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
+    `insert into contests (id, name, type, season, starts_at, lock_mode, scoring_config, status, slug)
+     values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)`,
     [
       cloneId,
       parsed.data.name,
@@ -159,7 +172,8 @@ contestsRouter.post('/contests/:contestId/clone', requireUser, requireContestCre
       parsed.data.startsAt,
       source.lock_mode,
       JSON.stringify(cloneScoringConfig),
-      parsed.data.status
+      parsed.data.status,
+      cloneSlug
     ]
   );
 
@@ -341,6 +355,7 @@ contestsRouter.get('/cbb/spot-matches/upcoming', async (req, res) => {
 
 contestsRouter.get('/contests/admin', requireUser, requireContestCreator, async (_req, res) => {
   await refreshContestStatuses();
+  await ensureContestShareColumns();
 
   const result = await query(
     `select c.id,
@@ -351,16 +366,20 @@ contestsRouter.get('/contests/admin', requireUser, requireContestCreator, async 
             c.lock_mode as "lockMode",
             c.status,
             c.scoring_config as "scoringConfig",
+            c.slug,
+            c.description,
             coalesce(min(g.start_time), c.starts_at) as "startTime",
             case
               when c.lock_mode = 'PER_GAME' then coalesce(max(g.start_time), c.starts_at)
               else coalesce(min(g.start_time), c.starts_at)
             end as "lockAt",
             coalesce(max(g.start_time), c.starts_at) as "endAt",
-            min(g.start_time) filter (where g.start_time > now()) as "nextGameLockAt"
+            min(g.start_time) filter (where g.start_time > now()) as "nextGameLockAt",
+            count(distinct e.id)::int as "entryCount"
      from contests c
      left join games g on g.contest_id = c.id
-     group by c.id, c.name, c.type, c.season, c.starts_at, c.lock_mode, c.status, c.scoring_config
+     left join entries e on e.contest_id = c.id
+     group by c.id, c.name, c.type, c.season, c.starts_at, c.lock_mode, c.status, c.scoring_config, c.slug, c.description
      order by c.starts_at asc`
   );
 
@@ -394,7 +413,50 @@ contestsRouter.patch('/contests/:contestId/status', requireUser, requireContestC
   res.json({ id: req.params.contestId, status: parsed.data.status });
 });
 
-contestsRouter.get('/contests', async (_req, res) => {
+contestsRouter.patch('/contests/:contestId/share', requireUser, requireContestCreator, async (req, res) => {
+  const parsed = updateContestShareSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+
+  await ensureContestShareColumns();
+
+  const current = await query<{ id: string }>('select id from contests where id = $1', [req.params.contestId]);
+  if (!current.rows[0]) {
+    res.status(404).json({ error: 'Contest not found' });
+    return;
+  }
+
+  if (parsed.data.slug !== undefined) {
+    if (!isValidSlug(parsed.data.slug)) {
+      res.status(400).json({ error: 'Slug must be lowercase letters, numbers, and hyphens only' });
+      return;
+    }
+    const existing = await query(
+      'select id from contests where slug = $1 and id <> $2',
+      [parsed.data.slug, req.params.contestId]
+    );
+    if (existing.rows.length > 0) {
+      res.status(409).json({ error: 'That slug is already in use by another contest' });
+      return;
+    }
+    await query('update contests set slug = $2 where id = $1', [req.params.contestId, parsed.data.slug]);
+  }
+
+  if (parsed.data.description !== undefined) {
+    await query('update contests set description = $2 where id = $1', [req.params.contestId, parsed.data.description]);
+  }
+
+  const updated = await query(
+    'select id, slug, description from contests where id = $1',
+    [req.params.contestId]
+  );
+  res.json(updated.rows[0]);
+});
+
+contestsRouter.get('/contests/by-slug/:slug', async (req, res) => {
+  await ensureContestShareColumns();
   await refreshContestStatuses();
 
   const result = await query(
@@ -406,17 +468,61 @@ contestsRouter.get('/contests', async (_req, res) => {
             c.lock_mode as "lockMode",
             c.status,
             c.scoring_config as "scoringConfig",
+            c.slug,
+            c.description,
             coalesce(min(g.start_time), c.starts_at) as "startTime",
             case
               when c.lock_mode = 'PER_GAME' then coalesce(max(g.start_time), c.starts_at)
               else coalesce(min(g.start_time), c.starts_at)
             end as "lockAt",
             coalesce(max(g.start_time), c.starts_at) as "endAt",
-            min(g.start_time) filter (where g.start_time > now()) as "nextGameLockAt"
+            min(g.start_time) filter (where g.start_time > now()) as "nextGameLockAt",
+            count(distinct e.id)::int as "entryCount"
      from contests c
      left join games g on g.contest_id = c.id
+     left join entries e on e.contest_id = c.id
+     where c.slug = $1
+     group by c.id, c.name, c.type, c.season, c.starts_at, c.lock_mode, c.status, c.scoring_config, c.slug, c.description`,
+    [req.params.slug]
+  );
+
+  const contest = result.rows[0];
+  if (!contest) {
+    res.status(404).json({ error: 'Contest not found' });
+    return;
+  }
+
+  res.json({ contest });
+});
+
+contestsRouter.get('/contests', async (_req, res) => {
+  await refreshContestStatuses();
+  await ensureContestShareColumns();
+
+  const result = await query(
+    `select c.id,
+            c.name,
+            c.type,
+            c.season,
+            c.starts_at as "startsAt",
+            c.lock_mode as "lockMode",
+            c.status,
+            c.scoring_config as "scoringConfig",
+            c.slug,
+            c.description,
+            coalesce(min(g.start_time), c.starts_at) as "startTime",
+            case
+              when c.lock_mode = 'PER_GAME' then coalesce(max(g.start_time), c.starts_at)
+              else coalesce(min(g.start_time), c.starts_at)
+            end as "lockAt",
+            coalesce(max(g.start_time), c.starts_at) as "endAt",
+            min(g.start_time) filter (where g.start_time > now()) as "nextGameLockAt",
+            count(distinct e.id)::int as "entryCount"
+     from contests c
+     left join games g on g.contest_id = c.id
+     left join entries e on e.contest_id = c.id
      where c.status <> 'DRAFT'
-     group by c.id, c.name, c.type, c.season, c.starts_at, c.lock_mode, c.status, c.scoring_config
+     group by c.id, c.name, c.type, c.season, c.starts_at, c.lock_mode, c.status, c.scoring_config, c.slug, c.description
      order by c.starts_at asc`
   );
 
