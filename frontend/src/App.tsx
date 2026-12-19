@@ -17,7 +17,8 @@ import {
   ParticipantEntryPickemPick,
   ParticipantEntryStreakPick,
   StreakPick,
-  UserStatsProfile
+  UserStatsProfile,
+  PlayerCard
 } from './api';
 import {
   OlympicBracketTeam,
@@ -39,7 +40,7 @@ import {
 import { renderBracketTeamIcon, renderUefaTeamIcon } from './lib/bracketIcons';
 import { MarchRegionView, MARCH_MADNESS_SEEDS, NCAAB_CONFERENCE_TEAMS } from './lib/marchMadness';
 import { nbaLogoUrl, nhlLogoUrl, nflLogoUrl } from './lib/teamAssets';
-import { ContestSportFilter, fmtDate, fmtDateEastern, fmtMonthYear, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter, streakPickStatusText } from './lib/format';
+import { ContestSportFilter, fmtDate, fmtDateEastern, fmtMonthYear, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter, streakPickStatusText, TIER_INFO } from './lib/format';
 import {
   leaderboardDisplayName,
   rankFromPoints,
@@ -369,6 +370,10 @@ export default function App() {
   // page below instead of jumping straight into the workspace.
   const [arrivedViaSharedLink, setArrivedViaSharedLink] = useState(Boolean(INITIAL_URL_STATE.sharedSlug));
   const [landingDismissed, setLandingDismissed] = useState(false);
+  // Set when a shared pretty link (/<slug>) resolves to a player's public
+  // card rather than a contest - renders the read-only player teaser below
+  // instead of ever touching contestPageId/selectedContestId.
+  const [sharedPlayerCard, setSharedPlayerCard] = useState<PlayerCard | null>(null);
   const [showMyGroupsPanel, setShowMyGroupsPanel] = useState(false);
   const [activeTopPage, setActiveTopPage] = useState<AppPage>(INITIAL_URL_STATE.initialPage);
   const [marchBracketZoom, setMarchBracketZoom] = useState(100);
@@ -1289,9 +1294,15 @@ export default function App() {
         setContestPageId(data.contest.id);
       })
       .catch(() => {
-        // Not a real contest slug - fall back to the normal homepage.
-        setArrivedViaSharedLink(false);
-        setActiveTopPage('home');
+        // Not a contest slug - it may be a player's shared card instead.
+        api
+          .userCardBySlug(slug)
+          .then((card) => setSharedPlayerCard(card))
+          .catch(() => {
+            // Not a real slug at all - fall back to the normal homepage.
+            setArrivedViaSharedLink(false);
+            setActiveTopPage('home');
+          });
       });
   }, []);
 
@@ -3724,15 +3735,43 @@ export default function App() {
               )}
             </section>
                     ) : authToken && activeTopPage === 'user-stats' ? (
-            <section className="card lift" id="user-stats-page">
+            <section className={'card lift' + (selectedUserStats?.tier === 'THE_ONE_PERCENT' ? ' profileGoldBorder' : '')} id="user-stats-page">
               {isUserStatsLoading ? <p className="muted">Loading user stats...</p> : null}
               {!isUserStatsLoading && !selectedUserStats ? <p className="muted">Select a user from a leaderboard to view stats.</p> : null}
               {selectedUserStats ? (
                 <>
                   <div className="row between gap">
                     <div>
-                      <h2>{selectedUserStats.displayName} - User Stats</h2>
+                      <div className="row gap">
+                        <h2>{selectedUserStats.displayName} - User Stats</h2>
+                        {selectedUserStats.tier ? (
+                          <span className={'tierBadge ' + TIER_INFO[selectedUserStats.tier].className}>
+                            {TIER_INFO[selectedUserStats.tier].emoji} {TIER_INFO[selectedUserStats.tier].label}
+                          </span>
+                        ) : null}
+                        {selectedUserStats.tier === 'THE_ONE_PERCENT' ? (
+                          <span className="verifiedBadge">✓ Verified Performance</span>
+                        ) : null}
+                      </div>
                       <p className="muted">Member Since {fmtMonthYear(selectedUserStats.memberSince)}</p>
+                      {selectedUserStats.nationalRank ? (
+                        <p className="muted">National Rank #{selectedUserStats.nationalRank} of {selectedUserStats.qualifiedTotal} qualified players</p>
+                      ) : (
+                        <p className="muted">Play a completed contest to get officially ranked.</p>
+                      )}
+                      {selectedUserStats.userId === userId ? (
+                        <button
+                          type="button"
+                          className="secondary miniBtn"
+                          onClick={() => {
+                            const url = `${window.location.origin}/${selectedUserStats.slug}`;
+                            void navigator.clipboard.writeText(url);
+                            setStatus('Link copied.');
+                          }}
+                        >
+                          Share My Stats
+                        </button>
+                      ) : null}
                     </div>
                     <button type="button" className="secondary" onClick={closeUserStats}>Back</button>
                   </div>
@@ -3862,27 +3901,25 @@ export default function App() {
                       return sortDir === 'desc' ? bv - av : av - bv;
                     });
                     const sortArrow = (key: 'topOne' | 'topTen' | 'contestsEntered') => (sortKey === key ? (sortDir === 'desc' ? ' ▼' : ' ▲') : '');
-                    // National rank is always standing on the Top 1% Finishes
-                    // count specifically (the column sort buttons above only
-                    // change which order rows are browsed in) - and equal
-                    // counts must share a rank (standard "1, 2, 2, 4"
-                    // competition ranking) rather than being split across
-                    // consecutive numbers just because of array order.
-                    const byTopOneDesc = [...topOneAggregateRows].sort((a, b) => b.topOneCount - a.topOneCount);
-                    const rankByUserId = new Map<string, number>();
-                    byTopOneDesc.forEach((row, index) => {
-                      const tiedWithPrevious = index > 0 && row.topOneCount === byTopOneDesc[index - 1].topOneCount;
-                      const rank = tiedWithPrevious ? rankByUserId.get(byTopOneDesc[index - 1].userId)! : index + 1;
-                      rankByUserId.set(row.userId, rank);
-                    });
+                    // National rank/tier come straight from the API (the
+                    // same tie-aware "1, 2, 2, 4" competition ranking,
+                    // computed server-side in computeTiers so every surface
+                    // - this leaderboard, the Stats page, the public share
+                    // card/OG image - agrees on the same number). The sort
+                    // buttons above only change which order rows are
+                    // browsed in, never the rank shown next to a row.
                     const ownTopOneRow = sortedTopOneRows.find((row) => row.userId === userId) ?? null;
                     const renderTopOneRow = (row: (typeof sortedTopOneRows)[number], isYou: boolean) => {
-                      const rank = rankByUserId.get(row.userId)!;
+                      const tier = row.tier ? TIER_INFO[row.tier] : null;
                       return (
-                        <li key={`${row.userId}${isYou ? '-you' : ''}`} className={'topOneGlobalRow' + (isYou ? ' isYourEntry' : '')}>
-                          <span className="leaderboardRank">{rank}</span>
+                        <li
+                          key={`${row.userId}${isYou ? '-you' : ''}`}
+                          className={'topOneGlobalRow' + (isYou ? ' isYourEntry' : '') + (row.tier === 'THE_ONE_PERCENT' ? ' profileGoldBorder' : '')}
+                        >
+                          <span className="leaderboardRank">{row.nationalRank ?? '-'}</span>
                           <div className="leaderboardNameCell">
                             <span>{row.displayName}</span>
+                            {tier ? <span className={'tierBadge ' + tier.className}>{tier.emoji} {tier.label}</span> : null}
                             {isYou ? <span className="leaderboardYouTag">You</span> : null}
                             <button type="button" className="secondary miniBtn" onClick={() => void onOpenUserStats(row.userId)}>Stats</button>
                           </div>
@@ -4290,6 +4327,42 @@ export default function App() {
                     </p>
                     <button type="button" className="ctaBtn contestTeaserCta" onClick={() => setLandingDismissed(true)}>
                       Make Your Picks
+                    </button>
+                  </section>
+                );
+              })() : null}
+
+              {arrivedViaSharedLink && sharedPlayerCard ? (() => {
+                const card = sharedPlayerCard;
+                const tier = card.tier ? TIER_INFO[card.tier] : null;
+                return (
+                  <section className={'card lift contestTeaser playerCardTeaser' + (card.tier === 'THE_ONE_PERCENT' ? ' profileGoldBorder' : '')} id="player-card-teaser">
+                    {tier ? (
+                      <span className={'tierBadge ' + tier.className}>{tier.emoji} {tier.label}</span>
+                    ) : (
+                      <span className="tierBadge tier-unranked">Unranked</span>
+                    )}
+                    <h2 className="contestTeaserTitle">{card.displayName}</h2>
+                    {card.nationalRank ? (
+                      <p className="contestTeaserMeta">National Rank #{card.nationalRank} of {card.qualifiedTotal}</p>
+                    ) : null}
+                    <div className="statsGrid">
+                      <article className="statsTile"><span className="muted">Top 1% Finishes</span><strong>{card.topOneCount}</strong></article>
+                      <article className="statsTile"><span className="muted">Top 10% Finishes</span><strong>{card.topTenCount}</strong></article>
+                      <article className="statsTile"><span className="muted">Contests Entered</span><strong>{card.contestsEntered}</strong></article>
+                      <article className="statsTile"><span className="muted">Longest Streak</span><strong>{card.longestStreak}</strong></article>
+                    </div>
+                    <p className="contestTeaserDescription">Think you can beat {card.displayName}?</p>
+                    <button
+                      type="button"
+                      className="ctaBtn contestTeaserCta"
+                      onClick={() => {
+                        setArrivedViaSharedLink(false);
+                        setSharedPlayerCard(null);
+                        setActiveTopPage('home');
+                      }}
+                    >
+                      Play Free
                     </button>
                   </section>
                 );

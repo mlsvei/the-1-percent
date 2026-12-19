@@ -10,6 +10,15 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
+const TIER_LABELS: Record<string, string> = {
+  THE_ONE_PERCENT: 'The 1%',
+  DIAMOND: 'Diamond',
+  GOLD: 'Gold',
+  SILVER: 'Silver',
+  BRONZE: 'Bronze',
+  CHALLENGER: 'Challenger'
+};
+
 export default async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const slug = url.searchParams.get('slug') ?? '';
@@ -24,16 +33,40 @@ export default async function handler(req: Request): Promise<Response> {
       contest = data.contest;
     }
   } catch {
-    // Backend unreachable - fall through and serve the unmodified index.html.
+    // Backend unreachable - fall through and try a player slug instead.
   }
 
-  if (!contest) {
-    return new Response(indexHtml, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  let title: string;
+  let description: string;
+  let imageUrl: string;
+
+  if (contest) {
+    title = `${contest.name} | The 1%`;
+    description = contest.description?.trim() || 'Pick the winners and climb the leaderboard on The 1%.';
+    imageUrl = `${url.origin}/api/og-image?slug=${encodeURIComponent(slug)}`;
+  } else {
+    let player: { displayName: string; tier: string | null; nationalRank: number | null; qualifiedTotal: number; topOneCount: number } | null = null;
+    try {
+      const res = await fetch(`${API_BASE}/users/by-slug/${encodeURIComponent(slug)}/card`);
+      if (res.ok) {
+        player = (await res.json()) as typeof player;
+      }
+    } catch {
+      // Backend unreachable - fall through and serve the unmodified index.html.
+    }
+
+    if (!player) {
+      return new Response(indexHtml, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    }
+
+    const tierLabel = player.tier ? TIER_LABELS[player.tier] : 'Challenger';
+    title = `${player.displayName} - ${tierLabel} | The 1%`;
+    description = player.nationalRank
+      ? `National Rank #${player.nationalRank} of ${player.qualifiedTotal} - ${player.topOneCount} Top 1% finishes on The 1%.`
+      : `Think you can beat ${player.displayName}? Play free on The 1%.`;
+    imageUrl = `${url.origin}/api/player-og-image?slug=${encodeURIComponent(slug)}`;
   }
 
-  const title = `${contest.name} | The 1%`;
-  const description = contest.description?.trim() || 'Pick the winners and climb the leaderboard on The 1%.';
-  const imageUrl = `${url.origin}/api/og-image?slug=${encodeURIComponent(slug)}`;
   const pageUrl = `${url.origin}/${slug}`;
 
   const metaTags = [

@@ -1,0 +1,145 @@
+import { query } from '../db.js';
+
+export type TopOneLeaderboardRow = {
+  userId: string;
+  displayName: string;
+  topOneCount: number;
+  topTenCount: number;
+  contestsEntered: number;
+  qualifyingContests: number;
+};
+
+export type TierKey = 'THE_ONE_PERCENT' | 'DIAMOND' | 'GOLD' | 'SILVER' | 'BRONZE' | 'CHALLENGER';
+
+export type TierInfo = {
+  nationalRank: number | null;
+  qualifiedTotal: number;
+  tier: TierKey | null;
+};
+
+// A player needs at least this many COMPLETE contests entered to qualify for
+// an official rank/tier at all - kept low (the product call was 1) since the
+// point is to reward showing up, not gate most players out.
+export const MIN_QUALIFYING_CONTESTS = 1;
+
+export async function getTopOneLeaderboardRows(): Promise<TopOneLeaderboardRow[]> {
+  const rows = await query<TopOneLeaderboardRow>(
+    `with entry_scores as (
+       select e.id, e.contest_id, e.user_id, e.submitted_at,
+              case when c.type = 'STREAK' then e.best_streak else e.total_points end as score
+       from entries e
+       join contests c on c.id = e.contest_id
+       where c.status = 'COMPLETE'
+     ),
+     ordered as (
+       select contest_id, user_id, score, submitted_at,
+              row_number() over (partition by contest_id order by score desc, submitted_at asc nulls last) as rn,
+              count(*) over (partition by contest_id) as n
+       from entry_scores
+     ),
+     cutoffs as (
+       select contest_id,
+              greatest(1, ceil((n * 0.01)::numeric))::int as top_one_count_cutoff,
+              greatest(1, ceil((n * 0.10)::numeric))::int as top_ten_count_cutoff
+       from ordered
+       group by contest_id, n
+     ),
+     cutoff_points as (
+       select o.contest_id,
+              min(o.score) filter (where o.rn <= c.top_one_count_cutoff) as top_one_cutoff_score,
+              min(o.score) filter (where o.rn <= c.top_ten_count_cutoff) as top_ten_cutoff_score
+       from ordered o
+       join cutoffs c on c.contest_id = o.contest_id
+       group by o.contest_id
+     ),
+     top_one_entries as (
+       select o.contest_id, o.user_id
+       from ordered o
+       join cutoff_points cp on cp.contest_id = o.contest_id
+       where o.score >= cp.top_one_cutoff_score
+       group by o.contest_id, o.user_id
+     ),
+     top_ten_entries as (
+       select o.contest_id, o.user_id
+       from ordered o
+       join cutoff_points cp on cp.contest_id = o.contest_id
+       where o.score >= cp.top_ten_cutoff_score
+       group by o.contest_id, o.user_id
+     ),
+     counts as (
+       select te.user_id, count(*)::int as top_one_count
+       from top_one_entries te
+       group by te.user_id
+     ),
+     counts_ten as (
+       select te.user_id, count(*)::int as top_ten_count
+       from top_ten_entries te
+       group by te.user_id
+     ),
+     entered as (
+       select e.user_id, count(distinct e.contest_id)::int as contests_entered
+       from entries e
+       group by e.user_id
+     ),
+     qualifying as (
+       select e.user_id, count(distinct e.contest_id)::int as qualifying_contests
+       from entries e
+       join contests c on c.id = e.contest_id
+       where c.status = 'COMPLETE'
+       group by e.user_id
+     )
+     select u.id as "userId",
+            u.display_name as "displayName",
+            coalesce(c.top_one_count, 0)::int as "topOneCount",
+            coalesce(ct.top_ten_count, 0)::int as "topTenCount",
+            en.contests_entered as "contestsEntered",
+            coalesce(q.qualifying_contests, 0)::int as "qualifyingContests"
+     from entered en
+     join users u on u.id = en.user_id
+     left join counts c on c.user_id = en.user_id
+     left join counts_ten ct on ct.user_id = en.user_id
+     left join qualifying q on q.user_id = en.user_id
+     order by "topOneCount" desc, "topTenCount" desc, "contestsEntered" asc, "displayName" asc`
+  );
+
+  return rows.rows;
+}
+
+// Standard "1, 2, 2, 4" competition ranking: tied rows (equal topOneCount)
+// share a rank, and the next distinct value's rank skips ahead by however
+// many were tied - matches the tie-breaking fix shipped for the frontend
+// leaderboard this session (don't reimplement differently).
+export function computeTiers(rows: TopOneLeaderboardRow[]): Map<string, TierInfo> {
+  const result = new Map<string, TierInfo>();
+  const qualified = rows
+    .filter((row) => row.qualifyingContests >= MIN_QUALIFYING_CONTESTS)
+    .sort((a, b) => b.topOneCount - a.topOneCount);
+
+  const qualifiedTotal = qualified.length;
+  const rankByUserId = new Map<string, number>();
+  qualified.forEach((row, index) => {
+    const tiedWithPrevious = index > 0 && row.topOneCount === qualified[index - 1].topOneCount;
+    const rank = tiedWithPrevious ? rankByUserId.get(qualified[index - 1].userId)! : index + 1;
+    rankByUserId.set(row.userId, rank);
+  });
+
+  const tierForRank = (rank: number): TierKey => {
+    if (rank <= Math.ceil(qualifiedTotal * 0.01)) return 'THE_ONE_PERCENT';
+    if (rank <= Math.ceil(qualifiedTotal * 0.05)) return 'DIAMOND';
+    if (rank <= Math.ceil(qualifiedTotal * 0.1)) return 'GOLD';
+    if (rank <= Math.ceil(qualifiedTotal * 0.25)) return 'SILVER';
+    if (rank <= Math.ceil(qualifiedTotal * 0.5)) return 'BRONZE';
+    return 'CHALLENGER';
+  };
+
+  for (const row of rows) {
+    const rank = rankByUserId.get(row.userId) ?? null;
+    result.set(row.userId, {
+      nationalRank: rank,
+      qualifiedTotal,
+      tier: rank === null ? null : tierForRank(rank)
+    });
+  }
+
+  return result;
+}

@@ -533,6 +533,78 @@ button:disabled {
   max-width: 320px;
 }
 
+.playerCardTeaser {
+  position: relative;
+}
+
+.profileGoldBorder {
+  border: 2px solid transparent;
+  background-image:
+    linear-gradient(var(--panel), var(--panel)),
+    linear-gradient(115deg, var(--gold-bright), var(--accent));
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: 0 0 24px rgba(227, 178, 60, 0.25);
+}
+
+.tierBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.8rem;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid var(--line);
+}
+
+.tier-one-percent {
+  color: var(--brand-black);
+  background: linear-gradient(115deg, var(--gold-bright), var(--accent));
+  border-color: var(--accent);
+}
+
+.tier-diamond {
+  color: #9fd8ff;
+  background: rgba(159, 216, 255, 0.12);
+  border-color: rgba(159, 216, 255, 0.4);
+}
+
+.tier-gold {
+  color: var(--gold-bright);
+  background: rgba(233, 192, 103, 0.12);
+  border-color: var(--gold);
+}
+
+.tier-silver {
+  color: #d7d7d7;
+  background: rgba(215, 215, 215, 0.1);
+  border-color: rgba(215, 215, 215, 0.35);
+}
+
+.tier-bronze {
+  color: #cd8a5a;
+  background: rgba(205, 138, 90, 0.12);
+  border-color: rgba(205, 138, 90, 0.4);
+}
+
+.tier-challenger,
+.tier-unranked {
+  color: var(--ink-soft);
+  background: transparent;
+}
+
+.verifiedBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--gold-bright);
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
 .tableWrap {
   overflow: auto;
   border: 1px solid var(--line);

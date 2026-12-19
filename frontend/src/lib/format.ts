@@ -1,6 +1,15 @@
-import type { Contest, LeaderboardRow } from '../api';
+import type { Contest, LeaderboardRow, TierKey } from '../api';
 
 export type ContestSportFilter = 'ALL' | 'Basketball' | 'Olympics' | 'Football' | 'Hockey' | 'Baseball' | 'Soccer';
+
+export const TIER_INFO: Record<TierKey, { emoji: string; label: string; className: string }> = {
+  THE_ONE_PERCENT: { emoji: '\u{1F451}', label: 'The 1%', className: 'tier-one-percent' },
+  DIAMOND: { emoji: '\u{1F48E}', label: 'Diamond', className: 'tier-diamond' },
+  GOLD: { emoji: '\u{1F947}', label: 'Gold', className: 'tier-gold' },
+  SILVER: { emoji: '\u{1F948}', label: 'Silver', className: 'tier-silver' },
+  BRONZE: { emoji: '\u{1F949}', label: 'Bronze', className: 'tier-bronze' },
+  CHALLENGER: { emoji: '', label: 'Challenger', className: 'tier-challenger' }
+};
 
 export function fmtDate(iso: string): string {
   return new Date(iso).toLocaleString();

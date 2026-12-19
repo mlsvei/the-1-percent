@@ -279,12 +279,29 @@ export type PickPercentageRow = {
   percent: number;
 };
 
+export type TierKey = 'THE_ONE_PERCENT' | 'DIAMOND' | 'GOLD' | 'SILVER' | 'BRONZE' | 'CHALLENGER';
+
 export type TopOneAggregateRow = {
   userId: string;
   displayName: string;
   topOneCount: number;
   topTenCount: number;
   contestsEntered: number;
+  qualifyingContests: number;
+  nationalRank: number | null;
+  qualifiedTotal: number;
+  tier: TierKey | null;
+};
+
+export type PlayerCard = {
+  displayName: string;
+  tier: TierKey | null;
+  nationalRank: number | null;
+  qualifiedTotal: number;
+  topOneCount: number;
+  topTenCount: number;
+  contestsEntered: number;
+  longestStreak: number;
 };
 
 export type ParticipantEntryPickemPick = {
@@ -403,6 +420,11 @@ export type UserStatsProfile = {
   userId: string;
   displayName: string;
   memberSince: string;
+  slug: string;
+  nationalRank: number | null;
+  qualifiedTotal: number;
+  tier: TierKey | null;
+  qualifyingContests: number;
   lifetime: {
     contestsEntered: number;
     contestsWon: number;
@@ -475,6 +497,10 @@ export const api = {
 
   async contestBySlug(slug: string) {
     return request<{ contest: Contest }>(`/contests/by-slug/${encodeURIComponent(slug)}`);
+  },
+
+  async userCardBySlug(slug: string) {
+    return request<PlayerCard>(`/users/by-slug/${encodeURIComponent(slug)}/card`);
   },
 
   async updateContestShare(authToken: string, contestId: string, updates: { slug?: string; description?: string | null }) {

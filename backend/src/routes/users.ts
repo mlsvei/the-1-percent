@@ -3,6 +3,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
+import { ensureUserShareColumns } from '../services/user-share.js';
+import { getTopOneLeaderboardRows, computeTiers } from '../services/top-one-leaderboard.js';
 import type { AuthenticatedRequest } from '../types.js';
 
 export const usersRouter = Router();
@@ -103,8 +105,10 @@ usersRouter.get('/users/:id', async (req, res) => {
 });
 
 usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedRequest, res) => {
-  const userResult = await query<{ id: string; displayName: string; createdAt: string }>(
-    'select id, display_name as "displayName", created_at as "createdAt" from users where id = $1',
+  await ensureUserShareColumns();
+
+  const userResult = await query<{ id: string; displayName: string; createdAt: string; slug: string }>(
+    'select id, display_name as "displayName", created_at as "createdAt", slug from users where id = $1',
     [req.params.id]
   );
   const targetUser = userResult.rows[0];
@@ -264,10 +268,20 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
     losses: Number(row.losses)
   }));
 
+  const topOneRows = await getTopOneLeaderboardRows();
+  const tiers = computeTiers(topOneRows);
+  const tierInfo = tiers.get(targetUser.id) ?? { nationalRank: null, qualifiedTotal: 0, tier: null };
+  const qualifyingContests = targetResults.filter((result) => result.contestStatus === 'COMPLETE').length;
+
   res.json({
     userId: targetUser.id,
     displayName: targetUser.displayName,
     memberSince: targetUser.createdAt,
+    slug: targetUser.slug,
+    nationalRank: tierInfo.nationalRank,
+    qualifiedTotal: tierInfo.qualifiedTotal,
+    tier: tierInfo.tier,
+    qualifyingContests,
     lifetime: {
       contestsEntered: lifetime.contestsEntered,
       contestsWon: lifetime.contestsWon,
@@ -286,5 +300,43 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
     streakBySport,
     byYear,
     recentContests
+  });
+});
+
+usersRouter.get('/users/by-slug/:slug/card', async (req, res) => {
+  await ensureUserShareColumns();
+
+  const userResult = await query<{ id: string; displayName: string }>(
+    'select id, display_name as "displayName" from users where slug = $1',
+    [req.params.slug]
+  );
+  const targetUser = userResult.rows[0];
+  if (!targetUser) {
+    res.status(404).json({ error: 'Player not found' });
+    return;
+  }
+
+  const topOneRows = await getTopOneLeaderboardRows();
+  const tiers = computeTiers(topOneRows);
+  const row = topOneRows.find((candidate) => candidate.userId === targetUser.id);
+  const tierInfo = tiers.get(targetUser.id) ?? { nationalRank: null, qualifiedTotal: 0, tier: null };
+
+  const streakLongestResult = await query<{ longestStreak: number }>(
+    `select coalesce(max(e.best_streak), 0) as "longestStreak"
+     from entries e
+     join contests c on c.id = e.contest_id and c.type = 'STREAK'
+     where e.user_id = $1`,
+    [targetUser.id]
+  );
+
+  res.json({
+    displayName: targetUser.displayName,
+    tier: tierInfo.tier,
+    nationalRank: tierInfo.nationalRank,
+    qualifiedTotal: tierInfo.qualifiedTotal,
+    topOneCount: row?.topOneCount ?? 0,
+    topTenCount: row?.topTenCount ?? 0,
+    contestsEntered: row?.contestsEntered ?? 0,
+    longestStreak: Number(streakLongestResult.rows[0]?.longestStreak ?? 0)
   });
 });
