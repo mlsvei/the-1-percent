@@ -25,10 +25,14 @@ type PlayerCard = {
 };
 
 function statTile(label: string, value: number) {
+  // satori requires string JSX children - a raw number (even 0) breaks
+  // rendering in a way that isn't surfaced as an HTTP error (confirmed via
+  // a local @vercel/og repro): the response comes back 200 with an empty
+  // body instead.
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '0 28px' }}>
       <div style={{ fontSize: 22, color: '#cbb98a' }}>{label}</div>
-      <div style={{ fontSize: 40, fontWeight: 800 }}>{value}</div>
+      <div style={{ fontSize: 40, fontWeight: 800 }}>{String(value)}</div>
     </div>
   );
 }
