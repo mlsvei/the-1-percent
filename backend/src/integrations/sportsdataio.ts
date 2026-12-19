@@ -85,7 +85,7 @@ type CfbGameItem = {
 } & AnyRecord;
 
 type NhlGameItem = {
-  GameID?: number;
+  GameID?: number | string;
   HomeTeam?: string;
   AwayTeam?: string;
   DateTime?: string;
@@ -1050,10 +1050,23 @@ export async function fetchNhlGamesByDate(date: string): Promise<NhlGameItem[]> 
     const homeTeam = canonicalizeNhlTeamCode(String(item.HomeTeam ?? ''));
     const key = `${awayTeam}@${homeTeam}`;
     const official = officialByMatch.get(key);
+    // Always key NHL games by team+date rather than SportsDataIO's own
+    // native GameID. SportsDataIO's by-date feed can stop returning a game
+    // entirely once it's old enough (seen for completed games some hours
+    // later), at which point this function falls all the way back to the
+    // official-feed-only branch above, which has always used this same
+    // team+date id. If this merge branch kept SportsDataIO's native id
+    // instead, that fallback would mint a different id for the same real
+    // game, the existing row would never be matched again, and - since a
+    // finalized day's candidate pool only accepts already-known ids - the
+    // correct final score would be computed but silently discarded instead
+    // of ever reaching the stuck row.
+    const canonicalGameId = `${awayTeam || item.AwayTeam}-${homeTeam || item.HomeTeam}-${date}`;
 
     if (!official) {
       return {
         ...item,
+        GameID: canonicalGameId,
         AwayTeam: awayTeam || item.AwayTeam,
         HomeTeam: homeTeam || item.HomeTeam
       };
@@ -1061,6 +1074,7 @@ export async function fetchNhlGamesByDate(date: string): Promise<NhlGameItem[]> 
 
     const next: NhlGameItem = {
       ...item,
+      GameID: canonicalGameId,
       AwayTeam: awayTeam || item.AwayTeam,
       HomeTeam: homeTeam || item.HomeTeam
     };
