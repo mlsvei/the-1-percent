@@ -3,7 +3,7 @@
   "cleanUrls": true,
   "rewrites": [
     {
-      "source": "/:slug([a-z0-9]+(?:-[a-z0-9]+)*)",
+      "source": "/:slug([a-z0-9-]+)",
       "destination": "/api/share/:slug"
     },
     {
