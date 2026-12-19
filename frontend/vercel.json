@@ -1,11 +1,6 @@
 {
   "framework": "vite",
-  "cleanUrls": true,
   "rewrites": [
-    {
-      "source": "/:slug",
-      "destination": "/api/share/:slug"
-    },
     {
       "source": "/(.*)",
       "destination": "/index.html"
