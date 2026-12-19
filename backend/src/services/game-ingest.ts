@@ -376,6 +376,18 @@ const STREAK_MAX_POINT_SPREAD = 10;
 
 const STREAK_ODDS_COVERED_SPORTS = new Set<NormalizedGame['sport']>(['NFL', 'NBA', 'WNBA', 'MLB', 'NCAAM', 'NCAAF', 'SOCCER']);
 
+// A "buy game" (a mismatched opponent scheduled purely for a payout) is a
+// college-sports phenomenon - the pro/national leagues here always get full
+// sportsbook coverage eventually. Narrowing the no-odds-means-buy-game
+// exclusion to just these two matters because ESPN's odds for a day's slate
+// aren't always posted yet at the previous evening's streakSlateCutoff (when
+// that day's candidates get locked in for good, see below) - for a sport
+// that doesn't have real buy games, a plain timing gap in when odds show up
+// would otherwise read as "every game excluded", zeroing out an entire
+// night's real, competitive slate with no chance to recover once the cutoff
+// passes.
+const STREAK_BUY_GAME_PRONE_SPORTS = new Set<NormalizedGame['sport']>(['NCAAM', 'NCAAF']);
+
 function isCompetitiveEnoughForStreak(game: NormalizedGame): boolean {
   if (!STREAK_ODDS_COVERED_SPORTS.has(game.sport)) return true;
 
@@ -384,7 +396,14 @@ function isCompetitiveEnoughForStreak(game: NormalizedGame): boolean {
   // bother listing a line at all - no moneyline and no spread. Rather than
   // letting that silence through as "unknown", treat having no odds data
   // whatsoever as itself a sign the game isn't a real, competitive matchup.
-  if (game.homeMoneyline == null && game.awayMoneyline == null && game.pointSpread == null) return false;
+  if (
+    STREAK_BUY_GAME_PRONE_SPORTS.has(game.sport) &&
+    game.homeMoneyline == null &&
+    game.awayMoneyline == null &&
+    game.pointSpread == null
+  ) {
+    return false;
+  }
 
   for (const price of [game.homeMoneyline, game.awayMoneyline]) {
     if (price == null) continue;
