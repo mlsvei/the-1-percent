@@ -12,7 +12,7 @@ function escapeHtml(value: string): string {
 
 export default async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url);
-  const slug = url.pathname.split('/').filter(Boolean).pop() ?? '';
+  const slug = url.searchParams.get('slug') ?? '';
 
   const indexHtml = await fetch(new URL('/index.html', url.origin)).then((r) => r.text());
 
@@ -33,7 +33,7 @@ export default async function handler(req: Request): Promise<Response> {
 
   const title = `${contest.name} | The 1%`;
   const description = contest.description?.trim() || 'Pick the winners and climb the leaderboard on The 1%.';
-  const imageUrl = `${url.origin}/api/og-image/${encodeURIComponent(slug)}`;
+  const imageUrl = `${url.origin}/api/og-image?slug=${encodeURIComponent(slug)}`;
   const pageUrl = `${url.origin}/${slug}`;
 
   const metaTags = [

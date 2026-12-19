@@ -6,7 +6,7 @@ const API_BASE = process.env.API_BASE_URL ?? 'https://api.the1percentpicks.com/a
 
 export default async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url);
-  const slug = url.pathname.split('/').filter(Boolean).pop() ?? '';
+  const slug = url.searchParams.get('slug') ?? '';
 
   let contest: { name: string; entryCount?: number } | null = null;
   try {
