@@ -4212,7 +4212,7 @@ export default function App() {
                         const isComplete = contestEntry?.isComplete === true;
                         const streakWindowEnd = contest.type === 'STREAK' ? contest.scoringConfig?.streakWindowEnd : null;
                         const timingIso = streakWindowEnd ? streakContestEndIso(streakWindowEnd) : contest.lockAt;
-                        const timingVerb = streakWindowEnd ? 'Ends' : 'Locks';
+                        const timingVerb = streakWindowEnd || contest.lockMode === 'PER_GAME' ? 'Ends' : 'Locks';
                         const lockCountdown = countdownWithin24h(timingIso, nowMs);
                         const lockLabel = timingIso ? fmtDateEastern(timingIso) + ' ET' : null;
                         const nextGameLockIso = contest.nextGameLockAt || (contest.lockMode !== 'PER_GAME' ? contest.startTime || contest.startsAt : null);
@@ -4436,7 +4436,7 @@ export default function App() {
                   : () => scrollToSection('contest-workspace');
                 const streakWindowEnd = selectedContest.type === 'STREAK' ? selectedContest.scoringConfig?.streakWindowEnd : null;
                 const timingIso = streakWindowEnd ? streakContestEndIso(streakWindowEnd) : selectedContest.lockAt;
-                const timingVerb = streakWindowEnd ? 'Ends' : 'Locks';
+                const timingVerb = streakWindowEnd || selectedContest.lockMode === 'PER_GAME' ? 'Ends' : 'Locks';
                 const lockCountdown = countdownWithin24h(timingIso, nowMs);
                 const lockLabel = timingIso ? fmtDateEastern(timingIso) + ' ET' : null;
                 const nextGameLockIso =
