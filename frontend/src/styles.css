@@ -2216,6 +2216,12 @@ td {
   border-radius: 8px;
 }
 
+.shareStatsButton {
+  display: inline-flex;
+  margin-top: 10px;
+  margin-bottom: 14px;
+}
+
 .statsGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));

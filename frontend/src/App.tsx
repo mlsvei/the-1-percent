@@ -3823,7 +3823,7 @@ export default function App() {
                       {selectedUserStats.userId === userId ? (
                         <button
                           type="button"
-                          className="secondary miniBtn"
+                          className="secondary miniBtn shareStatsButton"
                           onClick={() => {
                             const url = `${window.location.origin}/${selectedUserStats.slug}`;
                             void navigator.clipboard.writeText(url);
