@@ -10,7 +10,7 @@ import { buildUpcomingSpotMatches } from '../services/cbb-spot-matcher.js';
 import { requireContestCreator } from '../middleware/require-contest-creator.js';
 import { requireUser } from '../middleware/require-user.js';
 import { ensureContestShareColumns, generateUniqueSlug, isValidSlug } from '../services/contest-share.js';
-import { getTopOneLeaderboardRows, computeTiers } from '../services/top-one-leaderboard.js';
+import { getTopOneLeaderboardRows, computeTiers, getTierByUserId } from '../services/top-one-leaderboard.js';
 import type { AuthenticatedRequest } from '../types.js';
 
 export const contestsRouter = Router();
@@ -596,12 +596,14 @@ contestsRouter.get('/contests/:contestId/leaderboard', async (req, res) => {
       [req.params.contestId]
     );
 
+    const tierByUserId = await getTierByUserId();
     res.json({
       contestId: req.params.contestId,
       contestName: contest.name,
       contestStatus: contest.status,
       leaderboard: streakRows.rows.map(({ activePickId, activePickedWinner, activeGameStatus, activeGameStartTime, activeHomeTeam, activeAwayTeam, activeSport, activeFavoriteTeam, activePropLabel, activeOptionAKey, activeOptionALabel, activeOptionBKey, activeOptionBLabel, ...row }) => ({
         ...row,
+        ...(tierByUserId.get(row.userId) ?? { nationalRank: null, qualifiedTotal: 0, tier: null }),
         ...buildStreakLeaderboardPickStatus({ activePickId, activePickedWinner, activeGameStatus, activeGameStartTime, activeHomeTeam, activeAwayTeam, activeSport, activeFavoriteTeam, activePropLabel, activeOptionAKey, activeOptionALabel, activeOptionBKey, activeOptionBLabel })
       }))
     });
@@ -632,11 +634,15 @@ contestsRouter.get('/contests/:contestId/leaderboard', async (req, res) => {
     [req.params.contestId]
   );
 
+  const tierByUserId = await getTierByUserId();
   res.json({
     contestId: req.params.contestId,
     contestName: contest.name,
     contestStatus: contest.status,
-    leaderboard: rows.rows
+    leaderboard: rows.rows.map((row) => ({
+      ...row,
+      ...(tierByUserId.get(row.userId) ?? { nationalRank: null, qualifiedTotal: 0, tier: null })
+    }))
   });
 });
 

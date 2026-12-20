@@ -5,6 +5,7 @@ import { query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
 import { effectiveWeekFor } from './entries.js';
 import { hasGameLikelyStarted, buildStreakLeaderboardPickStatus, type StreakLeaderboardActivePickRow } from '../services/streak.js';
+import { getTierByUserId } from '../services/top-one-leaderboard.js';
 import type { AuthenticatedRequest } from '../types.js';
 
 export const groupsRouter = Router();
@@ -355,11 +356,13 @@ groupsRouter.get('/groups/:groupId/leaderboard', requireUser, async (req: Authen
       [req.params.groupId, contestId]
     );
 
+    const tierByUserId = await getTierByUserId();
     res.json({
       groupId: req.params.groupId,
       contestId,
       leaderboard: streakRows.rows.map(({ activePickId, activePickedWinner, activeGameStatus, activeGameStartTime, activeHomeTeam, activeAwayTeam, activeSport, activeFavoriteTeam, activePropLabel, activeOptionAKey, activeOptionALabel, activeOptionBKey, activeOptionBLabel, ...row }) => ({
         ...row,
+        ...(tierByUserId.get(row.userId) ?? { nationalRank: null, qualifiedTotal: 0, tier: null }),
         ...buildStreakLeaderboardPickStatus({ activePickId, activePickedWinner, activeGameStatus, activeGameStartTime, activeHomeTeam, activeAwayTeam, activeSport, activeFavoriteTeam, activePropLabel, activeOptionAKey, activeOptionALabel, activeOptionBKey, activeOptionBLabel })
       }))
     });
@@ -381,7 +384,15 @@ groupsRouter.get('/groups/:groupId/leaderboard', requireUser, async (req: Authen
     [req.params.groupId, contestId]
   );
 
-  res.json({ groupId: req.params.groupId, contestId, leaderboard: rows.rows });
+  const tierByUserId = await getTierByUserId();
+  res.json({
+    groupId: req.params.groupId,
+    contestId,
+    leaderboard: rows.rows.map((row) => ({
+      ...row,
+      ...(tierByUserId.get(row.userId) ?? { nationalRank: null, qualifiedTotal: 0, tier: null })
+    }))
+  });
 });
 
 groupsRouter.get('/groups/:groupId/picks-grid', requireUser, async (req: AuthenticatedRequest, res) => {

@@ -143,3 +143,11 @@ export function computeTiers(rows: TopOneLeaderboardRow[]): Map<string, TierInfo
 
   return result;
 }
+
+// Tier/national rank is a global, cross-contest ranking - every leaderboard
+// that shows a tier badge next to a name looks it up here rather than
+// recomputing anything scoped to just that leaderboard's own entrants, so a
+// player's tier reads the same everywhere.
+export async function getTierByUserId(): Promise<Map<string, TierInfo>> {
+  return computeTiers(await getTopOneLeaderboardRows());
+}
