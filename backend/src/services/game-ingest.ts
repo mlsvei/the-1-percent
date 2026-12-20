@@ -728,8 +728,22 @@ function streakSlateCutoff(dateKey: string): Date {
 // stops being "today"/"tomorrow" and drops out of the normal sync window)
 // would otherwise freeze forever mid-game - never reaching Final, which also
 // blocks every prop attached to it from ever resolving. Finds any day, up to
-// 3 days back, that still has an ungraded game so its live status keeps
+// 30 days back, that still has an ungraded game so its live status keeps
 // getting refreshed until it actually finishes.
+//
+// 30 days (not the original 3) because NHL specifically can take longer than
+// that to self-correct: SportsDataIO's by-date feed starts 403ing a game's
+// date once it's old enough (seen around a week out), and until that
+// happens, fetchNhlGamesByDate's merge path keeps trusting SportsDataIO's
+// own score over the free official feed's - even when SportsDataIO's score
+// is a stale mid-game snapshot (e.g. tied at the end of regulation, caught
+// right as the game went to overtime/shootout) and the official feed
+// already has the real final. A game whose winner comes out null from that
+// stale tie needs to keep being retried well past 3 days, until SportsDataIO
+// drops the date entirely and the sync falls all the way back to the
+// official-only path, which has the correct score. This query is already
+// scoped to contest_id + winner is null, so widening the window doesn't
+// make it unbounded - it still stops growing the moment each date resolves.
 async function getRecentUngradedStreakDates(contestId: string, todayKey: string): Promise<string[]> {
   const result = await query<{ day: string }>(
     `select distinct to_char(start_time at time zone 'America/New_York', 'YYYY-MM-DD') as day
@@ -737,7 +751,7 @@ async function getRecentUngradedStreakDates(contestId: string, todayKey: string)
     [contestId]
   );
   const cutoff = new Date(`${todayKey}T00:00:00Z`);
-  cutoff.setUTCDate(cutoff.getUTCDate() - 3);
+  cutoff.setUTCDate(cutoff.getUTCDate() - 30);
   const cutoffKey = cutoff.toISOString().slice(0, 10);
   return result.rows.map((row) => row.day).filter((day) => day >= cutoffKey && day < todayKey);
 }
@@ -747,12 +761,30 @@ async function getRecentUngradedStreakDates(contestId: string, todayKey: string)
 // of it, can report either team as home/away from one call to the next), but
 // its external id never changes, so matching on that avoids spuriously
 // treating an already-known game as new just because the two sides swapped.
-async function getExistingStreakGameIds(contestId: string): Promise<Set<string>> {
-  const existing = await query<{ providerGameId: string }>(
-    `select provider_game_id as "providerGameId" from games where contest_id = $1`,
+// A provider id isn't fully stable either, though: a game first ingested
+// while SportsDataIO was reachable keeps SportsDataIO's numeric id in the
+// row, but if SportsDataIO later becomes unavailable for that date (hits its
+// quota, or the date ages past what it'll serve) every later refresh falls
+// back to the free official NHL feed, which mints its own team-date id
+// instead - permanently failing the id check below and silently dropping
+// the game from every future refresh even though it's clearly the same
+// matchup. A team-pair+day key (order-independent, so a home/away swap
+// doesn't matter either) survives both failure modes and is checked
+// alongside the id, not instead of it.
+async function getExistingStreakGameIds(contestId: string): Promise<{ ids: Set<string>; matchupKeys: Set<string> }> {
+  const existing = await query<{ providerGameId: string; homeTeam: string; awayTeam: string; startTime: string }>(
+    `select provider_game_id as "providerGameId", home_team as "homeTeam", away_team as "awayTeam", start_time as "startTime"
+       from games where contest_id = $1`,
     [contestId]
   );
-  return new Set(existing.rows.map((row) => row.providerGameId));
+  return {
+    ids: new Set(existing.rows.map((row) => row.providerGameId)),
+    matchupKeys: new Set(existing.rows.map((row) => streakMatchupKey(row.homeTeam, row.awayTeam, easternDateFromIso(row.startTime))))
+  };
+}
+
+function streakMatchupKey(homeTeam: string, awayTeam: string, day: string): string {
+  return `${[homeTeam, awayTeam].sort().join('|')}|${day}`;
 }
 
 // Caps each day's slate at STREAK_MAX_PER_SPORT_PER_DAY per sport and
@@ -942,7 +974,10 @@ async function syncStreakContest(contest: ContestRow): Promise<{ syncedGames: nu
   const existingGameRefreshDates = [...dates, ...staleDates];
   const staleRefresh = knownTeams.filter((game) => existingGameRefreshDates.includes(easternDateFromIso(game.startTime)));
 
-  const existingIds = await getExistingStreakGameIds(contest.id);
+  const { ids: existingIds, matchupKeys: existingMatchupKeys } = await getExistingStreakGameIds(contest.id);
+  const isAlreadySelected = (game: NormalizedGame) =>
+    existingIds.has(game.providerGameId) ||
+    existingMatchupKeys.has(streakMatchupKey(game.homeTeam, game.awayTeam, easternDateFromIso(game.startTime)));
 
   const now = Date.now();
   const finalizedDates = new Set(dates.filter((date) => now >= streakSlateCutoff(date).getTime()));
@@ -953,7 +988,7 @@ async function syncStreakContest(contest: ContestRow): Promise<{ syncedGames: nu
       if (!finalizedDates.has(day)) return true;
       // Finalized day: only let already-selected games through (so their
       // score/status keep refreshing for grading) - never a new matchup.
-      return existingIds.has(game.providerGameId);
+      return isAlreadySelected(game);
     });
   }
 
@@ -977,7 +1012,7 @@ async function syncStreakContest(contest: ContestRow): Promise<{ syncedGames: nu
   // blocks any prop on it from ever resolving. This only ever updates an
   // already-existing row (filtered to known ids below), never adds a new
   // game to an old day.
-  const staleUpdates = staleRefresh.filter((game) => existingIds.has(game.providerGameId));
+  const staleUpdates = staleRefresh.filter(isAlreadySelected);
   if (staleUpdates.length > 0) {
     try {
       const staleResult = await upsertContestGames(contest.id, staleUpdates);

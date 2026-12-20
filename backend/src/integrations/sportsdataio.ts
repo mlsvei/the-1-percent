@@ -298,7 +298,8 @@ const NHL_TEAM_CODE_ALIASES: Record<string, string> = {
   MTL: 'MON',
   MON: 'MON',
   UHC: 'UTA',
-  UTAH: 'UTA'
+  UTAH: 'UTA',
+  NSH: 'NAS'
 };
 
 function canonicalizeNhlTeamCode(code: string): string {
@@ -1079,22 +1080,40 @@ export async function fetchNhlGamesByDate(date: string): Promise<NhlGameItem[]> 
       HomeTeam: homeTeam || item.HomeTeam
     };
 
-    const primaryHasMeaningfulScore =
-      typeof item.AwayTeamScore === 'number' &&
-      typeof item.HomeTeamScore === 'number' &&
-      (item.AwayTeamScore !== 0 || item.HomeTeamScore !== 0);
+    // The official feed is authoritative once IT says a game is over: trust
+    // its score/winner/status outright rather than only filling gaps, even
+    // when SportsDataIO's own fields look "meaningful" (non-zero). Seen in
+    // practice for OT/shootout games - SportsDataIO can keep reporting a
+    // stale mid-game snapshot (e.g. tied at the end of regulation, caught
+    // right as the game went to overtime) well after the official feed has
+    // the real final score, and a tied score computes a null winner, which
+    // leaves the pick ungradeable until this is corrected.
+    const officialIsFinal = official.status === 'Final';
+    const primaryIsFinal = isLikelyFinalStatus(String(item.Status ?? ''));
 
-    if (!primaryHasMeaningfulScore && (official.awayScore !== null || official.homeScore !== null)) {
+    if (officialIsFinal && !primaryIsFinal) {
       next.AwayTeamScore = official.awayScore ?? next.AwayTeamScore;
       next.HomeTeamScore = official.homeScore ?? next.HomeTeamScore;
-    }
-
-    if (!next.WinningTeam && official.winner) {
-      next.WinningTeam = official.winner;
-    }
-
-    if ((String(next.Status ?? '').trim().toLowerCase() === 'scheduled' || !next.Status) && official.status) {
+      next.WinningTeam = official.winner ?? next.WinningTeam;
       next.Status = official.status;
+    } else {
+      const primaryHasMeaningfulScore =
+        typeof item.AwayTeamScore === 'number' &&
+        typeof item.HomeTeamScore === 'number' &&
+        (item.AwayTeamScore !== 0 || item.HomeTeamScore !== 0);
+
+      if (!primaryHasMeaningfulScore && (official.awayScore !== null || official.homeScore !== null)) {
+        next.AwayTeamScore = official.awayScore ?? next.AwayTeamScore;
+        next.HomeTeamScore = official.homeScore ?? next.HomeTeamScore;
+      }
+
+      if (!next.WinningTeam && official.winner) {
+        next.WinningTeam = official.winner;
+      }
+
+      if ((String(next.Status ?? '').trim().toLowerCase() === 'scheduled' || !next.Status) && official.status) {
+        next.Status = official.status;
+      }
     }
 
     if (!next.DateTimeUTC && official.startTimeUtc) {
