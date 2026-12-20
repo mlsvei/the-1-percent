@@ -4222,7 +4222,6 @@ export default function App() {
                           <li key={contest.id} className="contestCard">
                             <div className="contestCardMain">
                               <button type="button" className="contestNameLink" onClick={() => openContestPage(contest.id)}>{contest.name}</button>
-                              <span className="contestMeta">{contestTypeLabel(contest)}</span>
                               {lockLabel ? (
                                 <span className="contestTimingLine">
                                   <span>{timingVerb} {lockLabel}{lockCountdown ? ` (${lockCountdown})` : ''}</span>
