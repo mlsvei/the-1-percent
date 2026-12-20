@@ -3441,7 +3441,6 @@ export default function App() {
                           const isTopOneWins = isTopOnePercentWinsEntry(contestRowsForPercentile, row);
                           const longestPercentile = streakPercentile(contestRowsForPercentile, row);
                           const winPercentile = winsPercentile(contestRowsForPercentile, row);
-                          const tier = row.tier ? TIER_INFO[row.tier] : null;
                           return (
                             <li key={`${row.userId}${isYou ? '-you' : ''}`} className={'leaderboardRow' + (isYou ? ' isYourEntry' : '')}>
                               <span className="leaderboardRank">{rank}</span>
@@ -3457,7 +3456,6 @@ export default function App() {
                                   >
                                     {row.displayName}
                                   </button>
-                                  {tier ? <span className={'tierBadge ' + tier.className}>{tier.emoji} {tier.label}</span> : null}
                                   {isYou ? <span className="leaderboardYouTag">You</span> : null}
                                   {isTopOneStreak ? (
                                     <img
@@ -3530,7 +3528,6 @@ export default function App() {
                           const percentile = overallRank ? percentileFromRank(contestRowsForPercentile.length, overallRank) : 0;
                           const overallRow = overallIndex >= 0 ? contestRowsForPercentile[overallIndex] : null;
                           const isTopOne = overallRow ? isTopOnePercentEntry(contestRowsForPercentile, overallRow) : false;
-                          const tier = row.tier ? TIER_INFO[row.tier] : null;
                           return (
                             <li key={`${row.userId}${isYou ? '-you' : ''}`} className={'leaderboardRow' + (isYou ? ' isYourEntry' : '')}>
                               <span className="leaderboardRank">{rank}</span>
@@ -3546,7 +3543,6 @@ export default function App() {
                                   >
                                     {row.displayName}
                                   </button>
-                                  {tier ? <span className={'tierBadge ' + tier.className}>{tier.emoji} {tier.label}</span> : null}
                                   {isYou ? <span className="leaderboardYouTag">You</span> : null}
                                   {isTopOne ? (
                                     <img
@@ -4040,14 +4036,12 @@ export default function App() {
                         const isTopOneWins = isTopOnePercentWinsEntry(rows, row);
                         const longestPercentile = streakPercentile(rows, row);
                         const winPercentile = winsPercentile(rows, row);
-                        const tier = row.tier ? TIER_INFO[row.tier] : null;
                         return (
                           <li key={`${contest.id}-${row.userId}${isYou ? '-you' : ''}`} className={'leaderboardRow' + (isYou ? ' isYourEntry' : '')}>
                             <span className="leaderboardRank">{rank}</span>
                             <div className="leaderboardEntryBody">
                               <div className="leaderboardNameCell streakNameCell">
                                 <button type="button" className="contestNameLink" onClick={() => onLeaderboardNameClick(contest.id, row.userId)}>{leaderboardDisplayName(row)}</button>
-                                {tier ? <span className={'tierBadge ' + tier.className}>{tier.emoji} {tier.label}</span> : null}
                                 {isYou ? <span className="leaderboardYouTag">You</span> : null}
                                 {isTopOneStreak ? (
                                   <img
@@ -4115,14 +4109,12 @@ export default function App() {
                         const rank = rankFromPoints(rows, index);
                         const percentile = percentileFromRank(rows.length, rank);
                         const isTopOne = isTopOnePercentEntry(rows, row);
-                        const tier = row.tier ? TIER_INFO[row.tier] : null;
                         return (
                             <li key={`${contest.id}-${row.userId}${isYou ? '-you' : ''}`} className={'leaderboardRow' + (isYou ? ' isYourEntry' : '')}>
                               <span className="leaderboardRank">{rank}</span>
                               <div className="leaderboardEntryBody">
                                 <div className="leaderboardNameCell">
                                   <button type="button" className="contestNameLink" onClick={() => onLeaderboardNameClick(contest.id, row.userId)}>{leaderboardDisplayName(row)}</button>
-                                  {tier ? <span className={'tierBadge ' + tier.className}>{tier.emoji} {tier.label}</span> : null}
                                   {isYou ? <span className="leaderboardYouTag">You</span> : null}
                                   {isTopOne ? (
                                     <img

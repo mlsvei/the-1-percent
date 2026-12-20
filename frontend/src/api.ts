@@ -258,8 +258,6 @@ export type StreakLeaderboardActivePick = {
   selectedOptionLabel: string | null;
 };
 
-export type TierKey = 'THE_ONE_PERCENT' | 'DIAMOND' | 'GOLD' | 'SILVER' | 'BRONZE' | 'CHALLENGER';
-
 export type LeaderboardRow = {
   userId: string;
   displayName: string;
@@ -271,9 +269,6 @@ export type LeaderboardRow = {
   bestStreak?: number;
   pickStatus?: 'NO_PICK' | 'PICK_MADE' | 'REVEALED';
   activePick?: StreakLeaderboardActivePick | null;
-  nationalRank: number | null;
-  qualifiedTotal: number;
-  tier: TierKey | null;
 };
 
 export type PickPercentageRow = {
@@ -283,6 +278,8 @@ export type PickPercentageRow = {
   totalPicks: number;
   percent: number;
 };
+
+export type TierKey = 'THE_ONE_PERCENT' | 'DIAMOND' | 'GOLD' | 'SILVER' | 'BRONZE' | 'CHALLENGER';
 
 export type TopOneAggregateRow = {
   userId: string;
