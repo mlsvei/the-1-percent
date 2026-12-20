@@ -339,6 +339,9 @@ export default function App() {
   const [authToken, setAuthToken] = useState<string>(localStorage.getItem(AUTH_TOKEN_KEY) ?? '');
   const [userId, setUserId] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [isEditingDisplayName, setIsEditingDisplayName] = useState(false);
+  const [displayNameDraft, setDisplayNameDraft] = useState('');
+  const [isSavingDisplayName, setIsSavingDisplayName] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -2566,6 +2569,29 @@ export default function App() {
     }
   }
 
+  async function onSaveDisplayName(e: FormEvent) {
+    e.preventDefault();
+
+    const trimmed = displayNameDraft.trim();
+    if (!trimmed) {
+      setError('Enter a display name.');
+      return;
+    }
+
+    setError('');
+    setIsSavingDisplayName(true);
+    try {
+      const updated = await api.updateDisplayName(authToken, trimmed);
+      setDisplayName(updated.displayName);
+      setIsEditingDisplayName(false);
+      setStatus('Display name updated.');
+    } catch (err) {
+      handleAppError(err);
+    } finally {
+      setIsSavingDisplayName(false);
+    }
+  }
+
   async function onCreateContest(e: FormEvent) {
     e.preventDefault();
 
@@ -3103,7 +3129,42 @@ export default function App() {
               <div className="profileHeader">
                 <div className="profileAvatar" aria-hidden="true">{(displayName || currentUserEmail || '?').slice(0, 1).toUpperCase()}</div>
                 <div>
-                  <h2>{displayName || currentUserEmail || userId.slice(0, 8)}</h2>
+                  {isEditingDisplayName ? (
+                    <form className="row gap displayNameEditForm" onSubmit={onSaveDisplayName}>
+                      <input
+                        value={displayNameDraft}
+                        onChange={(e) => setDisplayNameDraft(e.target.value)}
+                        maxLength={24}
+                        autoFocus
+                        aria-label="Display name"
+                      />
+                      <button type="submit" disabled={isSavingDisplayName}>Save</button>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => setIsEditingDisplayName(false)}
+                        disabled={isSavingDisplayName}
+                      >
+                        Cancel
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="row gap displayNameRow">
+                      <h2>{displayName || currentUserEmail || userId.slice(0, 8)}</h2>
+                      <button
+                        type="button"
+                        className="iconButton"
+                        title="Edit display name"
+                        aria-label="Edit display name"
+                        onClick={() => {
+                          setDisplayNameDraft(displayName);
+                          setIsEditingDisplayName(true);
+                        }}
+                      >
+                        ⚙️
+                      </button>
+                    </div>
+                  )}
                   {currentUserEmail ? <p className="muted">{currentUserEmail}</p> : null}
                   {isContestCreator ? <span className="entryBadge entered">Contest Creator</span> : null}
                 </div>

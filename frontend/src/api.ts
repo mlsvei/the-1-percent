@@ -503,6 +503,14 @@ export const api = {
     return request<PlayerCard>(`/users/by-slug/${encodeURIComponent(slug)}/card`);
   },
 
+  async updateDisplayName(authToken: string, displayName: string) {
+    return request<{ id: string; displayName: string }>(
+      '/users/me/display-name',
+      { method: 'PATCH', body: JSON.stringify({ displayName }) },
+      authToken
+    );
+  },
+
   async updateContestShare(authToken: string, contestId: string, updates: { slug?: string; description?: string | null }) {
     return request<{ id: string; slug: string; description: string | null }>(
       `/contests/${contestId}/share`,

@@ -90,6 +90,21 @@ usersRouter.post('/users', async (req, res) => {
   }
 });
 
+const updateDisplayNameSchema = z.object({
+  displayName: z.string().trim().min(1).max(24, 'Display name must be 24 characters or fewer')
+});
+
+usersRouter.patch('/users/me/display-name', requireUser, async (req: AuthenticatedRequest, res) => {
+  const parsed = updateDisplayNameSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+
+  await query('update users set display_name = $2 where id = $1', [req.userId, parsed.data.displayName]);
+  res.json({ id: req.userId, displayName: parsed.data.displayName });
+});
+
 usersRouter.get('/users/:id', async (req, res) => {
   const result = await query(
     'select id, email, display_name as "displayName", timezone, created_at as "createdAt" from users where id = $1',

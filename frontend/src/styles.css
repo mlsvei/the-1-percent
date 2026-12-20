@@ -2995,6 +2995,41 @@ td {
   flex-wrap: wrap;
 }
 
+.displayNameRow {
+  align-items: center;
+}
+
+.displayNameRow h2 {
+  margin: 0;
+}
+
+.iconButton {
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.9rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.iconButton:hover {
+  border-color: var(--gold);
+}
+
+.displayNameEditForm {
+  align-items: center;
+}
+
+.displayNameEditForm input {
+  max-width: 220px;
+}
+
 /* Contest detail header */
 .contestDetailTop {
   align-items: flex-start;
