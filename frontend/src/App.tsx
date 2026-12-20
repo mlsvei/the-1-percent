@@ -4217,11 +4217,13 @@ export default function App() {
                         const lockLabel = timingIso ? fmtDateEastern(timingIso) + ' ET' : null;
                         const nextGameLockIso = contest.nextGameLockAt || (contest.lockMode !== 'PER_GAME' ? contest.startTime || contest.startsAt : null);
                         const action = contestPrimaryAction(contest);
+                        const entryCount = contest.entryCount ?? 0;
 
                         return (
                           <li key={contest.id} className="contestCard">
                             <div className="contestCardMain">
                               <button type="button" className="contestNameLink" onClick={() => openContestPage(contest.id)}>{contest.name}</button>
+                              <span className="contestMeta">{entryCount} {entryCount === 1 ? 'Entry' : 'Entries'}</span>
                               {lockLabel ? (
                                 <span className="contestTimingLine">
                                   <span>{timingVerb} {lockLabel}{lockCountdown ? ` (${lockCountdown})` : ''}</span>
