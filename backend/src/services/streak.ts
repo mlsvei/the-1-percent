@@ -211,7 +211,7 @@ type EspnSummary = {
     team?: { displayName?: string; abbreviation?: string };
     leaders?: Array<{
       name?: string;
-      leaders?: Array<{ value?: number; athlete?: { displayName?: string } }>;
+      leaders?: Array<{ value?: number; athlete?: { displayName?: string; id?: string } }>;
     }>;
   }>;
 };
@@ -432,18 +432,49 @@ const NBA_STAT_CATEGORIES = [
 // Scans every team's leader list for a given stat and returns whichever
 // player has the higher season average - the more notable name in this
 // specific matchup.
-function findTopLeader(summary: EspnSummary, leaderName: string): { value: number; playerName: string } | null {
-  let best: { value: number; playerName: string } | null = null;
+function findTopLeader(summary: EspnSummary, leaderName: string): { value: number; playerName: string; athleteId: string | null } | null {
+  let best: { value: number; playerName: string; athleteId: string | null } | null = null;
   for (const teamGroup of summary.leaders ?? []) {
     const category = (teamGroup.leaders ?? []).find((c) => c.name === leaderName);
     const top = category?.leaders?.[0];
     if (top?.athlete?.displayName && typeof top.value === 'number' && !Number.isNaN(top.value)) {
       if (!best || top.value > best.value) {
-        best = { value: top.value, playerName: top.athlete.displayName };
+        best = { value: top.value, playerName: top.athlete.displayName, athleteId: top.athlete.id ?? null };
       }
     }
   }
   return best;
+}
+
+// The pre-game "leaders" endpoint only has each player's season-cumulative
+// total (e.g. Jayden Daniels' total passing yards this season), not a
+// per-game average - so turning that into a believable O/U line means
+// dividing by how many games he's actually played. The schedule week number
+// is NOT that: a bye week, or any missed game (injury, inactive, etc.),
+// means a player's actual starts run behind the week number, and the gap
+// compounds over a season - using the week number instead silently lowballs
+// every line generated this way, worse the more games a player has missed
+// (seen in production: real gamesPlayed 11 vs. week 15 for an injury-shortened
+// season, cutting the computed line by nearly a third of the real number).
+async function fetchAthleteGamesPlayed(sport: NormalizedGame['sport'], athleteId: string, statCategory: string): Promise<number | null> {
+  const leaguePath = ESPN_PROP_LEAGUE_PATH[sport];
+  if (!leaguePath) return null;
+  const url = `https://site.web.api.espn.com/apis/common/v3/sports/${leaguePath}/athletes/${athleteId}/stats`;
+  const response = await fetch(url);
+  if (!response.ok) return null;
+  const data = (await response.json()) as {
+    categories?: Array<{ name?: string; names?: string[]; statistics?: Array<{ stats?: string[] }> }>;
+  };
+  const category = (data.categories ?? []).find((c) => c.name === statCategory);
+  const gamesPlayedIndex = (category?.names ?? []).findIndex((name) => name === 'gamesPlayed');
+  if (gamesPlayedIndex < 0) return null;
+  // Current season is always the last entry (statistics are in ascending
+  // season order), not necessarily the only one - a veteran's history goes
+  // back years.
+  const currentSeason = category?.statistics?.[category.statistics.length - 1];
+  const raw = currentSeason?.stats?.[gamesPlayedIndex];
+  const gamesPlayed = raw != null ? Number(raw) : NaN;
+  return Number.isFinite(gamesPlayed) && gamesPlayed > 0 ? gamesPlayed : null;
 }
 
 function roundDownToHalf(value: number): number {
@@ -504,8 +535,10 @@ async function generateAutoPropForGame(game: AutoPropGame): Promise<void> {
     }
 
     const leader = findTopLeader(summary, 'passingYards');
-    if (!leader || !game.week || game.week <= 0) return;
-    const perGame = leader.value / game.week;
+    if (!leader || !leader.athleteId) return;
+    const gamesPlayed = await fetchAthleteGamesPlayed(game.sport, leader.athleteId, 'passing');
+    if (!gamesPlayed) return;
+    const perGame = leader.value / gamesPlayed;
     if (!Number.isFinite(perGame) || perGame <= 0) return;
     await insertPlayerStatProp(game, leader.playerName, 'Passing Yards', 'YDS', 'passing', roundDownToHalf(perGame));
     return;
