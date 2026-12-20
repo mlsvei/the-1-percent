@@ -353,6 +353,9 @@ export default function App() {
   const [isContestCreator, setIsContestCreator] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authModalContext, setAuthModalContext] = useState<'nav' | 'guest-submit'>('nav');
+  // Empty string = hidden; a contest id = showing the post-submit
+  // challenge/share prompt for that contest.
+  const [picksSubmittedContestId, setPicksSubmittedContestId] = useState('');
   const [guestDrafts, setGuestDrafts] = useState<Record<string, GuestDraft>>(() => loadStoredGuestDrafts());
   function updateGuestDraft(contestId: string, patch: GuestDraft) {
     setGuestDrafts((prev) => ({ ...prev, [contestId]: { ...prev[contestId], ...patch } }));
@@ -1874,8 +1877,18 @@ export default function App() {
             numericGuess
           });
           tiebreakerSavedRef.current = trimmed;
+
+          // For a straight pick'em (no "Submit Picks" button), the
+          // tiebreaker can be the last thing completing an entry - so
+          // check for the same not-complete -> complete transition as
+          // every individual pick does.
+          const wasComplete = entryByContestId.get(selectedContestId)?.isComplete === true;
           const entryData = await api.entriesMe(authToken);
           setEntries(entryData.entries);
+          const nowComplete = entryData.entries.find((e) => e.contestId === selectedContestId)?.isComplete === true;
+          if (!wasComplete && nowComplete) {
+            setPicksSubmittedContestId(selectedContestId);
+          }
           setStatus('Tiebreaker saved.');
         } catch (err) {
           handleAppError(err);
@@ -1884,7 +1897,7 @@ export default function App() {
     }, 700);
 
     return () => window.clearTimeout(timer);
-  }, [tiebreakerGuess, tiebreakerPrompt, isUefaBracketContest, selectedContestId, isViewingContestParticipantEntry, isNflPickemContest, activeWeek]);
+  }, [tiebreakerGuess, tiebreakerPrompt, isUefaBracketContest, selectedContestId, isViewingContestParticipantEntry, isNflPickemContest, activeWeek, entryByContestId]);
 
   useEffect(() => {
     if (!isStraightPickemContest || savedPicks.length === 0) return;
@@ -2173,6 +2186,18 @@ export default function App() {
       setSavedPicks(saved.picks);
       await refreshPickPercentages(selectedContestId);
       setStatus('Pick saved automatically.');
+
+      // Straight pick'em has no single "Submit" button - every pick
+      // auto-saves - so the closest equivalent to "just submitted their
+      // picks" is finishing the last pick needed for the current week.
+      // Compare before/after isComplete rather than firing on every pick.
+      const wasComplete = entryByContestId.get(selectedContestId)?.isComplete === true;
+      const entryData = await api.entriesMe(authToken);
+      setEntries(entryData.entries);
+      const nowComplete = entryData.entries.find((e) => e.contestId === selectedContestId)?.isComplete === true;
+      if (!wasComplete && nowComplete) {
+        setPicksSubmittedContestId(selectedContestId);
+      }
     } catch (err) {
       handleAppError(err);
     }
@@ -2476,6 +2501,7 @@ export default function App() {
       setSavedPicks(saved.picks);
       await refreshPickPercentages(selectedContestId);
       setStatus('Picks submitted.');
+      setPicksSubmittedContestId(selectedContestId);
     } catch (err) {
       handleAppError(err);
     }
@@ -2510,6 +2536,7 @@ export default function App() {
       setSavedBracket(saved.picks);
       await refreshPickPercentages(selectedContestId);
       setStatus('Bracket picks submitted.');
+      setPicksSubmittedContestId(selectedContestId);
     } catch (err) {
       handleAppError(err);
     }
@@ -3093,6 +3120,63 @@ export default function App() {
           </section>
         </div>
       ) : null}
+
+      {picksSubmittedContestId ? (() => {
+        const submittedContest = contests.find((c) => c.id === picksSubmittedContestId);
+        const shareUrl = submittedContest?.slug ? `${window.location.origin}/${submittedContest.slug}` : '';
+        const copyShareLink = (message: string) => {
+          if (!shareUrl) return;
+          void navigator.clipboard.writeText(shareUrl);
+          setStatus(message);
+          setPicksSubmittedContestId('');
+        };
+        return (
+          <div className="modalOverlay" role="dialog" aria-modal="true">
+            <section className="card lift modalCard">
+              <button
+                type="button"
+                className="iconBtn modalClose"
+                aria-label="Close"
+                onClick={() => setPicksSubmittedContestId('')}
+              >
+                &times;
+              </button>
+              <h2>Picks submitted!</h2>
+              <p className="muted">Think your friends can beat you?</p>
+              <div className="stack picksSubmittedActions">
+                <button
+                  type="button"
+                  className="ctaBtn"
+                  disabled={!shareUrl}
+                  onClick={() => copyShareLink('Link copied! Challenge a friend to beat your picks.')}
+                >
+                  Challenge a Friend
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={!shareUrl}
+                  onClick={() => copyShareLink('Link copied! Share that your picks are in.')}
+                >
+                  Share My Picks
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setSelectedGroupContestId(picksSubmittedContestId);
+                    setPicksSubmittedContestId('');
+                    setActiveTopPage('groups');
+                    setTimeout(() => scrollToSection('groups-page'), 0);
+                  }}
+                >
+                  Create a Private Group
+                </button>
+              </div>
+            </section>
+          </div>
+        );
+      })() : null}
 
       {legalDoc ? (
         <div className="modalOverlay" role="dialog" aria-modal="true">
