@@ -4218,12 +4218,16 @@ export default function App() {
                         const nextGameLockIso = contest.nextGameLockAt || (contest.lockMode !== 'PER_GAME' ? contest.startTime || contest.startsAt : null);
                         const action = contestPrimaryAction(contest);
                         const entryCount = contest.entryCount ?? 0;
+                        const showCurrentStreak = contest.type === 'STREAK' && hasEntered;
 
                         return (
                           <li key={contest.id} className="contestCard">
                             <div className="contestCardMain">
                               <button type="button" className="contestNameLink" onClick={() => openContestPage(contest.id)}>{contest.name}</button>
                               <span className="contestMeta">{entryCount} {entryCount === 1 ? 'Entry' : 'Entries'}</span>
+                              {showCurrentStreak ? (
+                                <span className="contestMeta">Current Streak: {contestEntry?.currentStreak ?? 0}</span>
+                              ) : null}
                               {lockLabel ? (
                                 <span className="contestTimingLine">
                                   <span>{timingVerb} {lockLabel}{lockCountdown ? ` (${lockCountdown})` : ''}</span>
