@@ -3202,6 +3202,9 @@ export default function App() {
           <h2>How to Play</h2>
           <p>The 1% runs three kinds of contests. Here's how each one works.</p>
 
+          <h3>Why It's Called The 1%</h3>
+          <p>Every contest here has the same ultimate goal: finish among the top 1% of everyone who entered. That's called a Top 1% Finish, and it's where the name comes from - The 1% isn't just a brand, it's the target you're chasing every time you make a pick.</p>
+
           <h3>Streak</h3>
           <p>Make one pick at a time - either a game's straight-up winner or a player prop (an over/under on a stat line). Get it right and your streak goes up by one. Miss, and it resets to zero. Once your active pick is graded, you lock in your next one.</p>
           <p>Ties, postponed or canceled games, and props that never resolve don't count against you - those picks are voided and your streak carries through unchanged.</p>
@@ -3212,6 +3215,22 @@ export default function App() {
 
           <h3>Bracket</h3>
           <p>Pick winners through every round of a single-elimination bracket. Points double each round, so the later rounds are worth a lot more than the early ones - getting the championship pick right matters far more than getting round one right.</p>
+
+          <h3>The Top 1% Finishes Leaderboard</h3>
+          <p>Once a contest wraps up, everyone's final score in it (total points, or best streak for Streak contests) is ranked against the rest of that contest's field. The top 1% of entrants earn a Top 1% Finish; the top 10% earn a Top 10% Finish. Both are tracked across every contest you've ever completed, not just one.</p>
+          <p>The "Top 1% Finishes (All Contests)" leaderboard, under Leaderboards, ranks every player by how many Top 1% Finishes they've racked up - ties are broken by Top 10% Finishes, then by who got there in fewer contests entered. It's the one leaderboard that spans your whole history on the site instead of a single contest.</p>
+
+          <h3>Badges &amp; Tiers</h3>
+          <p>Complete at least one contest and you're ranked among everyone else who has too, based on your Top 1% Finish count. That rank places you into a tier, shown next to your name on your profile and on the Top 1% Finishes leaderboard:</p>
+          <ul>
+            <li>&#128081; <strong>The 1%</strong> - the top 1% of all ranked players. Literally one of the 1%.</li>
+            <li>&#128142; <strong>Diamond</strong> - the next band, up to the top 5%.</li>
+            <li>&#129351; <strong>Gold</strong> - up to the top 10%.</li>
+            <li>&#129352; <strong>Silver</strong> - up to the top 25%.</li>
+            <li>&#129353; <strong>Bronze</strong> - up to the top 50%.</li>
+            <li><strong>Challenger</strong> - everyone else who's completed a contest and is working their way up.</li>
+          </ul>
+          <p>Tiers recalculate as more contests finish and more players qualify, so your tier can move as the overall field grows.</p>
         </section>
       ) : null}
 
