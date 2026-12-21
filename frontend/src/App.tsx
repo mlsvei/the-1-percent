@@ -3259,6 +3259,7 @@ export default function App() {
             <li>A correct pick extends the current streak by one. An incorrect pick resets the current streak to zero. Best streak is tracked separately and never decreases.</li>
             <li>A pick is voided - counted as neither a win nor a loss, streak unaffected - when the game ends in a tie, is postponed or canceled, or when an associated player-stat prop never resolves.</li>
             <li>For soccer games with a designated favorite: picking the favorite requires an outright win to count; picking the underdog also counts as a win if the game ends in a draw.</li>
+            <li>While a pick is still active, you can forfeit it instead of waiting for it to resolve - this immediately resets your current streak to zero, the same as a loss, and lets you move on to a new pick right away.</li>
           </ul>
         </section>
       ) : null}
