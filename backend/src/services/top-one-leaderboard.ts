@@ -105,21 +105,31 @@ export async function getTopOneLeaderboardRows(): Promise<TopOneLeaderboardRow[]
   return rows.rows;
 }
 
-// Standard "1, 2, 2, 4" competition ranking: tied rows (equal topOneCount)
-// share a rank, and the next distinct value's rank skips ahead by however
-// many were tied - matches the tie-breaking fix shipped for the frontend
-// leaderboard this session (don't reimplement differently).
+// Standard "1, 2, 2, 4" competition ranking. Rows only share a rank when
+// they're tied all the way down the same tiebreak chain used to order the
+// leaderboard itself (topOneCount, then topTenCount, then fewer contests
+// entered) - matching on topOneCount alone isn't enough, since two rows
+// can tie there and still be clearly separated by the tiebreakers.
 export function computeTiers(rows: TopOneLeaderboardRow[]): Map<string, TierInfo> {
   const result = new Map<string, TierInfo>();
   const qualified = rows
     .filter((row) => row.qualifyingContests >= MIN_QUALIFYING_CONTESTS)
-    .sort((a, b) => b.topOneCount - a.topOneCount);
+    .sort((a, b) => {
+      if (b.topOneCount !== a.topOneCount) return b.topOneCount - a.topOneCount;
+      if (b.topTenCount !== a.topTenCount) return b.topTenCount - a.topTenCount;
+      return a.contestsEntered - b.contestsEntered;
+    });
 
   const qualifiedTotal = qualified.length;
   const rankByUserId = new Map<string, number>();
   qualified.forEach((row, index) => {
-    const tiedWithPrevious = index > 0 && row.topOneCount === qualified[index - 1].topOneCount;
-    const rank = tiedWithPrevious ? rankByUserId.get(qualified[index - 1].userId)! : index + 1;
+    const previous = qualified[index - 1];
+    const tiedWithPrevious =
+      index > 0 &&
+      row.topOneCount === previous.topOneCount &&
+      row.topTenCount === previous.topTenCount &&
+      row.contestsEntered === previous.contestsEntered;
+    const rank = tiedWithPrevious ? rankByUserId.get(previous.userId)! : index + 1;
     rankByUserId.set(row.userId, rank);
   });
 
