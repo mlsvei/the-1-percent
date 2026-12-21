@@ -655,6 +655,29 @@ td {
   font-weight: 600;
 }
 
+.siteFooter {
+  width: min(1100px, 92vw);
+  margin: 48px auto 90px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.siteFooterLinks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 20px;
+}
+
+.siteFooterCopyright {
+  font-size: 0.85rem;
+}
+
 .statusBar {
   position: fixed;
   bottom: 10px;

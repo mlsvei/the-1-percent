@@ -61,7 +61,7 @@ type BracketDraftRow = {
   round: string;
 };
 
-type AppPage = 'home' | 'entries' | 'contest' | 'leaderboards' | 'groups' | 'group-detail' | 'user-stats' | 'profile';
+type AppPage = 'home' | 'entries' | 'contest' | 'leaderboards' | 'groups' | 'group-detail' | 'user-stats' | 'profile' | 'how-to-play' | 'rules' | 'terms' | 'privacy';
 type StatsReturnPage = Exclude<AppPage, 'user-stats'>;
 
 // A shared contest link looks like /nfl - a single bare path segment with
@@ -90,6 +90,7 @@ function parseInitialPageState() {
   else if (page === 'leaderboards') initialPage = 'leaderboards';
   else if (page === 'groups') initialPage = 'groups';
   else if (page === 'entries' || page === 'profile') initialPage = page;
+  else if (page === 'how-to-play' || page === 'rules' || page === 'terms' || page === 'privacy') initialPage = page;
   else if (contestId) initialPage = 'contest';
   // Optimistic: assume the slug resolves so there's no homepage flash
   // before snapping to the contest. The sharedSlug effect corrects course
@@ -348,7 +349,6 @@ export default function App() {
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
   const [resetToken, setResetToken] = useState('');
   const [forgotEmailSent, setForgotEmailSent] = useState(false);
-  const [legalDoc, setLegalDoc] = useState<'terms' | 'privacy' | null>(null);
   const [currentUserEmail, setCurrentUserEmail] = useState('');
   const [isContestCreator, setIsContestCreator] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -1389,7 +1389,14 @@ export default function App() {
     } else if (activeTopPage === 'groups') {
       params.set('page', 'groups');
       if (selectedGroupContestId) params.set('contestId', selectedGroupContestId);
-    } else if (activeTopPage === 'entries' || activeTopPage === 'profile') {
+    } else if (
+      activeTopPage === 'entries' ||
+      activeTopPage === 'profile' ||
+      activeTopPage === 'how-to-play' ||
+      activeTopPage === 'rules' ||
+      activeTopPage === 'terms' ||
+      activeTopPage === 'privacy'
+    ) {
       params.set('page', activeTopPage);
     }
 
@@ -3100,9 +3107,21 @@ export default function App() {
                 {authMode === 'register' ? (
                   <p className="muted legalNote">
                     By creating an account, you agree to our{' '}
-                    <button type="button" className="contestNameLink" onClick={() => setLegalDoc('terms')}>Terms of Service</button>{' '}
+                    <button
+                      type="button"
+                      className="contestNameLink"
+                      onClick={() => { setShowAuthModal(false); setActiveTopPage('terms'); setTimeout(() => scrollToSection('terms-page'), 0); }}
+                    >
+                      Terms of Service
+                    </button>{' '}
                     and{' '}
-                    <button type="button" className="contestNameLink" onClick={() => setLegalDoc('privacy')}>Privacy Policy</button>.
+                    <button
+                      type="button"
+                      className="contestNameLink"
+                      onClick={() => { setShowAuthModal(false); setActiveTopPage('privacy'); setTimeout(() => scrollToSection('privacy-page'), 0); }}
+                    >
+                      Privacy Policy
+                    </button>.
                   </p>
                 ) : null}
 
@@ -3178,33 +3197,73 @@ export default function App() {
         );
       })() : null}
 
-      {legalDoc ? (
-        <div className="modalOverlay" role="dialog" aria-modal="true">
-          <section className="card lift modalCard">
-            <button type="button" className="iconBtn modalClose" aria-label="Close" onClick={() => setLegalDoc(null)}>
-              &times;
-            </button>
-            {legalDoc === 'terms' ? (
-              <>
-                <h2>Terms of Service</h2>
-                <p className="muted">Last updated December 2026 - draft placeholder, not final legal copy.</p>
-                <p>The 1% is a free-to-play sports prediction game. There are no entry fees, no deposits, and no real-money wagering of any kind - picks are for leaderboard standing and bragging rights only.</p>
-                <p>You must provide accurate account information and are responsible for activity under your account. Don't attempt to manipulate leaderboards, create multiple accounts to gain an advantage, or disrupt the service for other players.</p>
-                <p>Contests, scoring rules, and any future prizes are subject to change at our discretion. We may suspend accounts that violate these terms.</p>
-                <p>This is placeholder copy and should be reviewed and replaced with real legal terms before relying on it.</p>
-              </>
-            ) : (
-              <>
-                <h2>Privacy Policy</h2>
-                <p className="muted">Last updated December 2026 - draft placeholder, not final legal copy.</p>
-                <p>We collect the information you give us when you create an account (email, display name, password) and the picks and activity you generate while using The 1%.</p>
-                <p>We use this information to run the contests, show leaderboards, and improve the product. We don't sell your personal information.</p>
-                <p>Password reset and account emails are sent through a third-party transactional email provider solely to deliver those messages.</p>
-                <p>This is placeholder copy and should be reviewed and replaced with a real privacy policy before relying on it.</p>
-              </>
-            )}
-          </section>
-        </div>
+      {activeTopPage === 'how-to-play' ? (
+        <section className="card lift" id="how-to-play-page">
+          <h2>How to Play</h2>
+          <p>The 1% runs three kinds of contests. Here's how each one works.</p>
+
+          <h3>Streak</h3>
+          <p>Make one pick at a time - either a game's straight-up winner or a player prop (an over/under on a stat line). Get it right and your streak goes up by one. Miss, and it resets to zero. Once your active pick is graded, you lock in your next one.</p>
+          <p>Ties, postponed or canceled games, and props that never resolve don't count against you - those picks are voided and your streak carries through unchanged.</p>
+
+          <h3>Pick'em</h3>
+          <p>Pick a winner for every game in the current week. Depending on the contest, scoring is either flat (1 point for every correct pick) or confidence-based (you assign extra point value to the picks you're most sure about - only that amount scores if you're right, and nothing if you're wrong).</p>
+          <p>Each week has a tiebreaker question (usually guessing the combined score of a specific game) used to separate entries that finish tied on points.</p>
+
+          <h3>Bracket</h3>
+          <p>Pick winners through every round of a single-elimination bracket. Points double each round, so the later rounds are worth a lot more than the early ones - getting the championship pick right matters far more than getting round one right.</p>
+        </section>
+      ) : null}
+
+      {activeTopPage === 'rules' ? (
+        <section className="card lift" id="rules-page">
+          <h2>Official Contest Rules</h2>
+          <p className="muted">One rules section per contest type below - these apply to every contest of that type.</p>
+
+          <h3>Pick'em</h3>
+          <ul>
+            <li>Base scoring awards 1 point for every correct pick, unless the contest uses confidence-points scoring (see below).</li>
+            <li>Confidence-points scoring: each pick is assigned a point value by the player. A correct pick scores that many points; an incorrect pick scores zero.</li>
+            <li>A pick only scores once its game has a final winner.</li>
+            <li>Each week's tiebreaker answer (the combined point total of a named game) is used to separate entries that are otherwise tied on points.</li>
+          </ul>
+
+          <h3>Bracket</h3>
+          <ul>
+            <li>Points are awarded per round and double each round (1 / 2 / 4 / 8 / 16 / 32 by default).</li>
+            <li>A pick only scores once that round's game has a final winner.</li>
+          </ul>
+
+          <h3>Streak</h3>
+          <ul>
+            <li>One active pick at a time per entry - either a game's straight-up winner or a designated player-stat prop with an over/under line.</li>
+            <li>A correct pick extends the current streak by one. An incorrect pick resets the current streak to zero. Best streak is tracked separately and never decreases.</li>
+            <li>A pick is voided - counted as neither a win nor a loss, streak unaffected - when the game ends in a tie, is postponed or canceled, or when an associated player-stat prop never resolves.</li>
+            <li>For soccer games with a designated favorite: picking the favorite requires an outright win to count; picking the underdog also counts as a win if the game ends in a draw.</li>
+          </ul>
+        </section>
+      ) : null}
+
+      {activeTopPage === 'terms' ? (
+        <section className="card lift" id="terms-page">
+          <h2>Terms of Service</h2>
+          <p className="muted">Last updated December 2026 - draft placeholder, not final legal copy.</p>
+          <p>The 1% is a free-to-play sports prediction game. There are no entry fees, no deposits, and no real-money wagering of any kind - picks are for leaderboard standing and bragging rights only.</p>
+          <p>You must provide accurate account information and are responsible for activity under your account. Don't attempt to manipulate leaderboards, create multiple accounts to gain an advantage, or disrupt the service for other players.</p>
+          <p>Contests, scoring rules, and any future prizes are subject to change at our discretion. We may suspend accounts that violate these terms.</p>
+          <p>This is placeholder copy and should be reviewed and replaced with real legal terms before relying on it.</p>
+        </section>
+      ) : null}
+
+      {activeTopPage === 'privacy' ? (
+        <section className="card lift" id="privacy-page">
+          <h2>Privacy Policy</h2>
+          <p className="muted">Last updated December 2026 - draft placeholder, not final legal copy.</p>
+          <p>We collect the information you give us when you create an account (email, display name, password) and the picks and activity you generate while using The 1%.</p>
+          <p>We use this information to run the contests, show leaderboards, and improve the product. We don't sell your personal information.</p>
+          <p>Password reset and account emails are sent through a third-party transactional email provider solely to deliver those messages.</p>
+          <p>This is placeholder copy and should be reviewed and replaced with a real privacy policy before relying on it.</p>
+        </section>
       ) : null}
 
       <>
@@ -5610,6 +5669,24 @@ export default function App() {
             </>
           )}
         </>
+
+      <footer className="siteFooter">
+        <nav className="siteFooterLinks" aria-label="Site information">
+          <button type="button" className="contestNameLink" onClick={() => { setActiveTopPage('how-to-play'); setTimeout(() => scrollToSection('how-to-play-page'), 0); }}>
+            How to Play
+          </button>
+          <button type="button" className="contestNameLink" onClick={() => { setActiveTopPage('rules'); setTimeout(() => scrollToSection('rules-page'), 0); }}>
+            Official Contest Rules
+          </button>
+          <button type="button" className="contestNameLink" onClick={() => { setActiveTopPage('terms'); setTimeout(() => scrollToSection('terms-page'), 0); }}>
+            Terms of Service
+          </button>
+          <button type="button" className="contestNameLink" onClick={() => { setActiveTopPage('privacy'); setTimeout(() => scrollToSection('privacy-page'), 0); }}>
+            Privacy Policy
+          </button>
+        </nav>
+        <p className="siteFooterCopyright muted">&copy; {new Date().getFullYear()} The 1%</p>
+      </footer>
 
       {!showAuthModal ? (
         <footer className="statusBar">
