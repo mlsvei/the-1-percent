@@ -1608,11 +1608,11 @@ td {
 }
 
 .groupPicksCell.correct {
-  background: rgba(74, 209, 126, 0.16);
+  background: rgba(52, 211, 117, 0.38);
 }
 
 .groupPicksCell.incorrect {
-  background: rgba(230, 90, 90, 0.16);
+  background: rgba(240, 68, 68, 0.38);
 }
 
 .groupPicksOwnRow {

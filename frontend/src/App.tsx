@@ -5209,6 +5209,7 @@ export default function App() {
                         if (isNflPickemContest) {
                           const statusLower = game.status.toLowerCase();
                           const isGraded = Boolean(game.winner) || statusLower.includes('final') || statusLower.includes('complete');
+                          const isTie = isGraded && game.winner == null;
                           const isLive = !isGraded && new Date(game.startTime).getTime() <= nowMs;
                           const isLocked = isGraded || isLive;
                           const awayWon = isGraded && game.winner === game.awayTeam;
@@ -5227,7 +5228,7 @@ export default function App() {
                                   className={
                                     'nflPickTeamTile ' +
                                     (selectedWinner === game.awayTeam ? 'selected ' : '') +
-                                    (isGraded ? (awayWon ? (selectedWinner === game.awayTeam ? 'winner' : '') : 'loser') : '')
+                                    (isGraded && !isTie ? (awayWon ? (selectedWinner === game.awayTeam ? 'winner' : '') : 'loser') : '')
                                   }
                                   onClick={() => isStraightPickemContest ? void onSelectStraightPickemTeam(game, game.awayTeam) : onDraftPickemTeam(game.id, game.awayTeam)}
                                   disabled={isSavedLoading || isViewingContestParticipantEntry || isLocked}
@@ -5243,7 +5244,7 @@ export default function App() {
                                   className={
                                     'nflPickTeamTile ' +
                                     (selectedWinner === game.homeTeam ? 'selected ' : '') +
-                                    (isGraded ? (homeWon ? (selectedWinner === game.homeTeam ? 'winner' : '') : 'loser') : '')
+                                    (isGraded && !isTie ? (homeWon ? (selectedWinner === game.homeTeam ? 'winner' : '') : 'loser') : '')
                                   }
                                   onClick={() => isStraightPickemContest ? void onSelectStraightPickemTeam(game, game.homeTeam) : onDraftPickemTeam(game.id, game.homeTeam)}
                                   disabled={isSavedLoading || isViewingContestParticipantEntry || isLocked}
