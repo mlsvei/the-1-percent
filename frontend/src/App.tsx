@@ -361,7 +361,7 @@ export default function App() {
     setGuestDrafts((prev) => ({ ...prev, [contestId]: { ...prev[contestId], ...patch } }));
   }
 
-  const [status, setStatus] = useState('Ready.');
+  const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
@@ -5701,9 +5701,9 @@ export default function App() {
         <p className="siteFooterCopyright muted">&copy; {new Date().getFullYear()} The 1%</p>
       </footer>
 
-      {!showAuthModal ? (
+      {!showAuthModal && (status || error) ? (
         <footer className="statusBar">
-          <span key={status} className="statusMessage">{status}</span>
+          {status ? <span key={status} className="statusMessage">{status}</span> : null}
           {error ? <span key={error} className="error statusMessage">{error}</span> : null}
         </footer>
       ) : null}
