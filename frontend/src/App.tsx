@@ -3200,21 +3200,10 @@ export default function App() {
       {activeTopPage === 'how-to-play' ? (
         <section className="card lift" id="how-to-play-page">
           <h2>How to Play</h2>
-          <p>The 1% runs three kinds of contests. Here's how each one works.</p>
+          <p>The 1% runs three kinds of contests - Streak, Pick'em, and Bracket. For exactly how each one is scored, see <button type="button" className="contestNameLink" onClick={() => { setActiveTopPage('rules'); setTimeout(() => scrollToSection('rules-page'), 0); }}>Official Contest Rules</button>. Here's the idea behind the whole thing.</p>
 
           <h3>Why It's Called The 1%</h3>
           <p>Every contest here has the same ultimate goal: finish among the top 1% of everyone who entered. That's called a Top 1% Finish, and it's where the name comes from - The 1% isn't just a brand, it's the target you're chasing every time you make a pick.</p>
-
-          <h3>Streak</h3>
-          <p>Make one pick at a time - either a game's straight-up winner or a player prop (an over/under on a stat line). Get it right and your streak goes up by one. Miss, and it resets to zero. Once your active pick is graded, you lock in your next one.</p>
-          <p>Ties, postponed or canceled games, and props that never resolve don't count against you - those picks are voided and your streak carries through unchanged.</p>
-
-          <h3>Pick'em</h3>
-          <p>Pick a winner for every game in the current week. Depending on the contest, scoring is either flat (1 point for every correct pick) or confidence-based (you assign extra point value to the picks you're most sure about - only that amount scores if you're right, and nothing if you're wrong).</p>
-          <p>Each week has a tiebreaker question (usually guessing the combined score of a specific game) used to separate entries that finish tied on points.</p>
-
-          <h3>Bracket</h3>
-          <p>Pick winners through every round of a single-elimination bracket. Points double each round, so the later rounds are worth a lot more than the early ones - getting the championship pick right matters far more than getting round one right.</p>
 
           <h3>The Top 1% Finishes Leaderboard</h3>
           <p>Once a contest wraps up, everyone's final score in it (total points, or best streak for Streak contests) is ranked against the rest of that contest's field. The top 1% of entrants earn a Top 1% Finish; the top 10% earn a Top 10% Finish. Both are tracked across every contest you've ever completed, not just one.</p>
@@ -3240,6 +3229,7 @@ export default function App() {
           <p className="muted">One rules section per contest type below - these apply to every contest of that type.</p>
 
           <h3>Pick'em</h3>
+          <p>Pick a winner for every game in the current week.</p>
           <ul>
             <li>Base scoring awards 1 point for every correct pick, unless the contest uses confidence-points scoring (see below).</li>
             <li>Confidence-points scoring: each pick is assigned a point value by the player. A correct pick scores that many points; an incorrect pick scores zero.</li>
@@ -3248,12 +3238,14 @@ export default function App() {
           </ul>
 
           <h3>Bracket</h3>
+          <p>Pick winners through every round of a single-elimination bracket.</p>
           <ul>
-            <li>Points are awarded per round and double each round (1 / 2 / 4 / 8 / 16 / 32 by default).</li>
+            <li>Points are awarded per round and double each round (1 / 2 / 4 / 8 / 16 / 32 by default), so the later rounds are worth a lot more than the early ones.</li>
             <li>A pick only scores once that round's game has a final winner.</li>
           </ul>
 
           <h3>Streak</h3>
+          <p>Make one pick at a time and see how long you can keep it going.</p>
           <ul>
             <li>One active pick at a time per entry - either a game's straight-up winner or a designated player-stat prop with an over/under line.</li>
             <li>A correct pick extends the current streak by one. An incorrect pick resets the current streak to zero. Best streak is tracked separately and never decreases.</li>
