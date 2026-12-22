@@ -361,8 +361,18 @@ export default function App() {
     setGuestDrafts((prev) => ({ ...prev, [contestId]: { ...prev[contestId], ...patch } }));
   }
 
-  const [status, setStatus] = useState('');
-  const [error, setError] = useState('');
+  const [status, setStatusValue] = useState('');
+  const [statusToken, setStatusToken] = useState(0);
+  const setStatus = (value: string) => {
+    setStatusValue(value);
+    setStatusToken((t) => t + 1);
+  };
+  const [error, setErrorValue] = useState('');
+  const [errorToken, setErrorToken] = useState(0);
+  const setError = (value: string) => {
+    setErrorValue(value);
+    setErrorToken((t) => t + 1);
+  };
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const [contests, setContests] = useState<Contest[]>([]);
@@ -5702,9 +5712,9 @@ export default function App() {
       </footer>
 
       {!showAuthModal && (status || error) ? (
-        <footer className="statusBar">
-          {status ? <span key={status} className="statusMessage">{status}</span> : null}
-          {error ? <span key={error} className="error statusMessage">{error}</span> : null}
+        <footer key={`${statusToken}-${errorToken}`} className="statusBar">
+          {status ? <span className="statusMessage">{status}</span> : null}
+          {error ? <span className="error statusMessage">{error}</span> : null}
         </footer>
       ) : null}
     </div>

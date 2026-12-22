@@ -682,7 +682,6 @@ td {
   position: fixed;
   bottom: 10px;
   left: 50%;
-  transform: translateX(-50%);
   width: min(1100px, 90vw);
   padding: 10px 14px;
   border-radius: 999px;
@@ -694,24 +693,29 @@ td {
   gap: 14px;
   font-size: 0.9rem;
   z-index: 40;
+  animation: statusBarFade 4s ease forwards;
 }
 
 .error {
   color: #ffb6b6;
 }
 
-.statusMessage {
-  animation: statusPop 320ms ease;
-}
-
-@keyframes statusPop {
-  from {
+@keyframes statusBarFade {
+  0% {
     opacity: 0;
-    transform: translateY(8px) scale(0.97);
+    transform: translateX(-50%) translateY(8px);
   }
-  to {
+  6% {
     opacity: 1;
-    transform: none;
+    transform: translateX(-50%) translateY(0);
+  }
+  70% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(0);
   }
 }
 
