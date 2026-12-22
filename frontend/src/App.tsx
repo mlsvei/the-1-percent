@@ -2190,9 +2190,16 @@ export default function App() {
     }
 
     if (!authToken) {
+      const isFirstGuestPick = !hasGuestDraftContent(guestDrafts[selectedContestId]);
       updateGuestDraft(selectedContestId, { picks: payload });
       setSavedPicks(payload.map((p) => ({ ...p, pointsAwarded: 0, isCorrect: null })));
-      setStatus('Pick saved - create an account to submit it.');
+      if (isFirstGuestPick) {
+        setAuthMode('register');
+        setAuthModalContext('guest-submit');
+        setShowAuthModal(true);
+      } else {
+        setStatus('Pick saved - create an account to submit it.');
+      }
       return;
     }
 
@@ -2237,8 +2244,15 @@ export default function App() {
     if (!selectedContestId || !isStreakContest) return;
     setError('');
     if (!authToken) {
+      const isFirstGuestPick = !hasGuestDraftContent(guestDrafts[selectedContestId]);
       updateGuestDraft(selectedContestId, { streak: { gameId: game.id, pickedWinner }, streakProp: undefined });
-      setStatus('Pick saved - create an account to lock it in.');
+      if (isFirstGuestPick) {
+        setAuthMode('register');
+        setAuthModalContext('guest-submit');
+        setShowAuthModal(true);
+      } else {
+        setStatus('Pick saved - create an account to lock it in.');
+      }
       return;
     }
     try {
@@ -2297,8 +2311,15 @@ export default function App() {
     if (!selectedContestId || !isStreakContest) return;
     setError('');
     if (!authToken) {
+      const isFirstGuestPick = !hasGuestDraftContent(guestDrafts[selectedContestId]);
       updateGuestDraft(selectedContestId, { streakProp: { gameId: game.id, propId: prop.id, optionKey }, streak: undefined });
-      setStatus('Pick saved - create an account to lock it in.');
+      if (isFirstGuestPick) {
+        setAuthMode('register');
+        setAuthModalContext('guest-submit');
+        setShowAuthModal(true);
+      } else {
+        setStatus('Pick saved - create an account to lock it in.');
+      }
       return;
     }
     try {
