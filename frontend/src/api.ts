@@ -721,6 +721,14 @@ export const api = {
     );
   },
 
+  async overrideStreakPropResult(userId: string, contestId: string, propId: string, result: 'OPTION_A' | 'OPTION_B' | 'VOID') {
+    return request<{ ok: boolean }>(
+      `/contests/${contestId}/streak-props/${propId}/result`,
+      { method: 'PATCH', body: JSON.stringify({ result }) },
+      userId
+    );
+  },
+
   async submitBracket(
     userId: string,
     contestId: string,

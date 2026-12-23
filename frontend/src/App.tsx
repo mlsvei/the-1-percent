@@ -2414,6 +2414,20 @@ export default function App() {
     }
   }
 
+  async function onOverrideStreakPropResult(propId: string, result: 'OPTION_A' | 'OPTION_B' | 'VOID') {
+    if (!selectedContestId) return;
+    if (!window.confirm('Override this prop\'s result? This immediately regrades every active pick on it.')) return;
+    setError('');
+    try {
+      await api.overrideStreakPropResult(authToken, selectedContestId, propId, result);
+      await loadStreakProps(selectedContestId);
+      await loadStreakState(selectedContestId);
+      setStatus('Prop result overridden.');
+    } catch (err) {
+      handleAppError(err);
+    }
+  }
+
   async function onForfeitStreakPick(pickId: string) {
     if (!selectedContestId) return;
     if (!window.confirm('Forfeit this pick? This resets your current streak to 0 right away.')) return;
@@ -5088,6 +5102,29 @@ export default function App() {
                               <li key={prop.id}>
                                 <span>{prop.label}</span>
                                 <span className="muted">{prop.status}{prop.resultKey ? `: ${prop.resultKey}` : ''}</span>
+                                <div className="row gap">
+                                  <button
+                                    type="button"
+                                    className="secondary miniBtn"
+                                    onClick={() => void onOverrideStreakPropResult(prop.id, 'OPTION_A')}
+                                  >
+                                    Set {prop.optionALabel}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="secondary miniBtn"
+                                    onClick={() => void onOverrideStreakPropResult(prop.id, 'OPTION_B')}
+                                  >
+                                    Set {prop.optionBLabel}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="secondary miniBtn"
+                                    onClick={() => void onOverrideStreakPropResult(prop.id, 'VOID')}
+                                  >
+                                    Void
+                                  </button>
+                                </div>
                               </li>
                             ))}
                           </ol>

@@ -6,6 +6,7 @@ import { requireUser } from '../middleware/require-user.js';
 import { requireContestCreator } from '../middleware/require-contest-creator.js';
 import { refreshContestStatuses } from '../services/contest-status.js';
 import { ensureStreakSchema, hasGameLikelyStarted, verifyEspnTraceable } from '../services/streak.js';
+import { gradeContest } from '../services/grading.js';
 import type { NormalizedGame } from '../integrations/sportsdataio.js';
 import type { AuthenticatedRequest } from '../types.js';
 
@@ -23,6 +24,10 @@ const createStreakPropSchema = z.object({
   statLine: z.number().optional(),
   playerName: z.string().min(1).optional(),
   statKey: z.string().min(1).optional()
+});
+
+const overridePropResultSchema = z.object({
+  result: z.enum(['OPTION_A', 'OPTION_B', 'VOID'])
 });
 
 type StreakContest = {
@@ -278,6 +283,48 @@ streakRouter.get('/contests/:contestId/streak-props', async (req, res) => {
 
   res.json({ props: props.rows });
 });
+
+streakRouter.patch(
+  '/contests/:contestId/streak-props/:propId/result',
+  requireUser,
+  requireContestCreator,
+  async (req: AuthenticatedRequest, res) => {
+    await ensureStreakSchema();
+
+    const parsed = overridePropResultSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.flatten() });
+      return;
+    }
+
+    const prop = await query<{ id: string; optionAKey: string; optionBKey: string }>(
+      `select sp.id, sp.option_a_key as "optionAKey", sp.option_b_key as "optionBKey"
+         from streak_props sp
+         join games g on g.id = sp.game_id
+        where sp.id = $1 and g.contest_id = $2`,
+      [req.params.propId, req.params.contestId]
+    );
+    const propRow = prop.rows[0];
+    if (!propRow) {
+      res.status(404).json({ error: 'Prop not found for this contest' });
+      return;
+    }
+
+    if (parsed.data.result === 'VOID') {
+      await query("update streak_props set status = 'VOID', result_key = null, graded_at = now() where id = $1", [propRow.id]);
+    } else {
+      const resultKey = parsed.data.result === 'OPTION_A' ? propRow.optionAKey : propRow.optionBKey;
+      await query("update streak_props set status = 'GRADED', result_key = $1, graded_at = now() where id = $2", [
+        resultKey,
+        propRow.id
+      ]);
+    }
+
+    await gradeContest(req.params.contestId, 'ADMIN_PROP_OVERRIDE');
+
+    res.json({ ok: true });
+  }
+);
 
 streakRouter.post('/contests/:contestId/streak-picks/:pickId/forfeit', requireUser, async (req: AuthenticatedRequest, res) => {
   await ensureStreakSchema();
