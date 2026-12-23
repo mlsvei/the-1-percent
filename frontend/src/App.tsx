@@ -74,6 +74,37 @@ function readSharedSlugFromPath(): string {
   return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(path) ? path : '';
 }
 
+// A group invite link looks like /invite/<payload> where <payload> is a
+// base64url-encoded JSON blob of { contestId, name, password } - everything
+// needed to join is in the path (not the query string) so the matching
+// Vercel route (see vercel.json) can forward it to the OG-preview edge
+// function as a single capture group, the same way shared contest/player
+// links already do.
+function encodeInvitePayload(payload: { contestId: string; name: string; password: string }): string {
+  const json = JSON.stringify(payload);
+  const base64 = btoa(unescape(encodeURIComponent(json)));
+  return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeInvitePayload(encoded: string): { contestId: string; name: string; password: string } | null {
+  try {
+    const padded = encoded.replace(/-/g, '+').replace(/_/g, '/');
+    const base64 = padded + '='.repeat((4 - (padded.length % 4)) % 4);
+    const json = decodeURIComponent(escape(atob(base64)));
+    const data = JSON.parse(json) as { contestId?: unknown; name?: unknown; password?: unknown };
+    if (typeof data.contestId !== 'string' || typeof data.name !== 'string' || typeof data.password !== 'string') return null;
+    return { contestId: data.contestId, name: data.name, password: data.password };
+  } catch {
+    return null;
+  }
+}
+
+function readGroupInviteFromPath(): { contestId: string; name: string; password: string } | null {
+  const path = window.location.pathname.replace(/^\/+|\/+$/g, '');
+  const match = /^invite\/([^/]+)$/.exec(path);
+  return match ? decodeInvitePayload(match[1]) : null;
+}
+
 // Read once at module load so the very first render already reflects the
 // refreshed URL - no page flashes to Home before correcting itself.
 function parseInitialPageState() {
@@ -82,8 +113,7 @@ function parseInitialPageState() {
   const page = params.get('page') ?? '';
   const groupId = params.get('groupId') ?? '';
   const statsUserId = params.get('statsUserId') ?? '';
-  const inviteGroupName = params.get('inviteGroupName') ?? '';
-  const inviteGroupPassword = params.get('inviteGroupPassword') ?? '';
+  const groupInvite = readGroupInviteFromPath();
   const sharedSlug = readSharedSlugFromPath();
 
   let initialPage: AppPage = 'home';
@@ -99,7 +129,7 @@ function parseInitialPageState() {
   // (back to Home) if it turns out not to be a real contest.
   else if (sharedSlug) initialPage = 'contest';
 
-  return { initialPage, contestId, groupId, statsUserId, inviteGroupName, inviteGroupPassword, sharedSlug };
+  return { initialPage, contestId, groupId, statsUserId, groupInvite, sharedSlug };
 }
 
 const INITIAL_URL_STATE = parseInitialPageState();
@@ -360,10 +390,8 @@ export default function App() {
   const [picksSubmittedContestId, setPicksSubmittedContestId] = useState('');
   // A group invite link carries the private group's name/password - set from
   // the URL on load, consumed (join attempted) once signed in, then cleared.
-  const [pendingGroupInvite, setPendingGroupInvite] = useState<{ contestId: string; name: string; password: string } | null>(() =>
-    INITIAL_URL_STATE.inviteGroupName && INITIAL_URL_STATE.inviteGroupPassword && INITIAL_URL_STATE.contestId
-      ? { contestId: INITIAL_URL_STATE.contestId, name: INITIAL_URL_STATE.inviteGroupName, password: INITIAL_URL_STATE.inviteGroupPassword }
-      : null
+  const [pendingGroupInvite, setPendingGroupInvite] = useState<{ contestId: string; name: string; password: string } | null>(
+    () => INITIAL_URL_STATE.groupInvite
   );
   const [guestDrafts, setGuestDrafts] = useState<Record<string, GuestDraft>>(() => loadStoredGuestDrafts());
   function updateGuestDraft(contestId: string, patch: GuestDraft) {
@@ -3628,7 +3656,12 @@ export default function App() {
                         type="button"
                         className="secondary"
                         onClick={() => {
-                          const url = `${window.location.origin}/?page=groups&contestId=${encodeURIComponent(selectedGroupContestId)}&inviteGroupName=${encodeURIComponent(activeGroup.name)}&inviteGroupPassword=${encodeURIComponent(activeGroup.joinCode!)}`;
+                          const payload = encodeInvitePayload({
+                            contestId: selectedGroupContestId,
+                            name: activeGroup.name,
+                            password: activeGroup.joinCode!
+                          });
+                          const url = `${window.location.origin}/invite/${payload}`;
                           navigator.clipboard.writeText(url);
                           setStatus('Invite link copied.');
                         }}
