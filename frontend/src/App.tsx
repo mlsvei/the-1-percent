@@ -82,6 +82,8 @@ function parseInitialPageState() {
   const page = params.get('page') ?? '';
   const groupId = params.get('groupId') ?? '';
   const statsUserId = params.get('statsUserId') ?? '';
+  const inviteGroupName = params.get('inviteGroupName') ?? '';
+  const inviteGroupPassword = params.get('inviteGroupPassword') ?? '';
   const sharedSlug = readSharedSlugFromPath();
 
   let initialPage: AppPage = 'home';
@@ -97,7 +99,7 @@ function parseInitialPageState() {
   // (back to Home) if it turns out not to be a real contest.
   else if (sharedSlug) initialPage = 'contest';
 
-  return { initialPage, contestId, groupId, statsUserId, sharedSlug };
+  return { initialPage, contestId, groupId, statsUserId, inviteGroupName, inviteGroupPassword, sharedSlug };
 }
 
 const INITIAL_URL_STATE = parseInitialPageState();
@@ -352,10 +354,17 @@ export default function App() {
   const [currentUserEmail, setCurrentUserEmail] = useState('');
   const [isContestCreator, setIsContestCreator] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [authModalContext, setAuthModalContext] = useState<'nav' | 'guest-submit'>('nav');
+  const [authModalContext, setAuthModalContext] = useState<'nav' | 'guest-submit' | 'group-invite'>('nav');
   // Empty string = hidden; a contest id = showing the post-submit
   // challenge/share prompt for that contest.
   const [picksSubmittedContestId, setPicksSubmittedContestId] = useState('');
+  // A group invite link carries the private group's name/password - set from
+  // the URL on load, consumed (join attempted) once signed in, then cleared.
+  const [pendingGroupInvite, setPendingGroupInvite] = useState<{ contestId: string; name: string; password: string } | null>(() =>
+    INITIAL_URL_STATE.inviteGroupName && INITIAL_URL_STATE.inviteGroupPassword && INITIAL_URL_STATE.contestId
+      ? { contestId: INITIAL_URL_STATE.contestId, name: INITIAL_URL_STATE.inviteGroupName, password: INITIAL_URL_STATE.inviteGroupPassword }
+      : null
+  );
   const [guestDrafts, setGuestDrafts] = useState<Record<string, GuestDraft>>(() => loadStoredGuestDrafts());
   function updateGuestDraft(contestId: string, patch: GuestDraft) {
     setGuestDrafts((prev) => ({ ...prev, [contestId]: { ...prev[contestId], ...patch } }));
@@ -1374,10 +1383,25 @@ export default function App() {
       void onOpenUserStats(INITIAL_URL_STATE.statsUserId);
     }
 
+    if (pendingGroupInvite && !authToken) {
+      setAuthMode('register');
+      setAuthModalContext('group-invite');
+      setShowAuthModal(true);
+    }
+
     const onPopState = () => window.location.reload();
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  // Runs the actual join once authToken reflects a real signed-in session -
+  // deferred to its own effect (rather than called straight from sign-in)
+  // so every nested call in onAcceptGroupInvite closes over the committed
+  // authToken instead of the stale pre-sign-in value from that render.
+  useEffect(() => {
+    if (!authToken || !pendingGroupInvite) return;
+    void onAcceptGroupInvite(authToken, pendingGroupInvite);
+  }, [authToken, pendingGroupInvite]);
 
   // Keep the URL in sync with whichever top-level page (and its selected
   // contest/group/user, where relevant) is currently showing, so a refresh
@@ -1941,7 +1965,11 @@ export default function App() {
     setShowAuthModal(false);
 
     const hadGuestDrafts = Object.values(guestDrafts).some(hasGuestDraftContent);
-    if (hadGuestDrafts) {
+    if (pendingGroupInvite) {
+      // The actual join runs from the authToken-watching effect once this
+      // state update commits - see the comment there for why.
+      if (hadGuestDrafts) void replayGuestDrafts(auth.token);
+    } else if (hadGuestDrafts) {
       void replayGuestDrafts(auth.token).then(() => setStatus('Picks submitted - welcome aboard!'));
     } else {
       setStatus(successMessage);
@@ -2823,6 +2851,19 @@ export default function App() {
     if (statusMessage) setStatus(statusMessage);
   }
 
+  async function onAcceptGroupInvite(token: string, invite: { contestId: string; name: string; password: string }) {
+    try {
+      const joined = await api.joinPrivateGroup(token, invite.contestId, invite.name, invite.password);
+      setPendingGroupInvite(null);
+      await refreshAll(token, invite.contestId);
+      await refreshPopularGroups(invite.contestId);
+      await goToGroupDetail(joined.groupId, invite.contestId, 'Joined private group.');
+    } catch (err) {
+      setPendingGroupInvite(null);
+      handleAppError(err);
+    }
+  }
+
   async function loadGroupPicksGrid(groupId: string, contestId: string, weekOrDateOverride?: number | string | null) {
     if (!authToken || !groupId || !contestId) return;
     setError('');
@@ -3068,6 +3109,11 @@ export default function App() {
               <>
                 <h2>Your picks are ready!</h2>
                 <p className="muted">Create your free account to submit your predictions and compete on the leaderboard.</p>
+              </>
+            ) : authModalContext === 'group-invite' ? (
+              <>
+                <h2>You're invited to a group!</h2>
+                <p className="muted">Create your free account to join and start competing with your friends.</p>
               </>
             ) : (
               <h2>{authMode === 'login' ? 'Sign In' : 'Create Account'}</h2>
@@ -3573,9 +3619,25 @@ export default function App() {
               <h2>{groups.find((group) => group.id === selectedGroupId)?.name ?? 'Group'}</h2>
               {(() => {
                 const activeGroup = groups.find((group) => group.id === selectedGroupId);
-                return activeGroup ? (
-                  <p className="muted">{activeGroup.visibility} · {activeGroup.role}</p>
-                ) : null;
+                if (!activeGroup) return null;
+                return (
+                  <>
+                    <p className="muted">{activeGroup.visibility} · {activeGroup.role}</p>
+                    {activeGroup.visibility === 'PRIVATE' && activeGroup.joinCode && selectedGroupContestId ? (
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => {
+                          const url = `${window.location.origin}/?page=groups&contestId=${encodeURIComponent(selectedGroupContestId)}&inviteGroupName=${encodeURIComponent(activeGroup.name)}&inviteGroupPassword=${encodeURIComponent(activeGroup.joinCode!)}`;
+                          navigator.clipboard.writeText(url);
+                          setStatus('Invite link copied.');
+                        }}
+                      >
+                        Copy Invite Link
+                      </button>
+                    ) : null}
+                  </>
+                );
               })()}
 
               {groupPicksSupported ? (

@@ -616,7 +616,11 @@ export const api = {
   },
 
   async joinPrivateGroup(userId: string, contestId: string, name: string, password: string) {
-    return request('/groups/private/join', { method: 'POST', body: JSON.stringify({ contestId, name, password }) }, userId);
+    return request<{ ok: boolean; contestId: string; groupId: string }>(
+      '/groups/private/join',
+      { method: 'POST', body: JSON.stringify({ contestId, name, password }) },
+      userId
+    );
   },
 
   async groupLeaderboard(userId: string, groupId: string, contestId: string) {
