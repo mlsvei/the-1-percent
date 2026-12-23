@@ -2678,6 +2678,19 @@ export default function App() {
     }
   }
 
+  async function onShareContest() {
+    if (!selectedContest?.slug) return;
+    const url = `${window.location.origin}/${selectedContest.slug}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setStatus('Link copied! Send it to a friend.');
+    } catch {
+      // Clipboard access can be blocked (permissions, in-app browsers) -
+      // show the link so it can still be copied by hand.
+      window.prompt('Copy this contest link:', url);
+    }
+  }
+
   async function onSaveContestShare(e: FormEvent) {
     e.preventDefault();
     if (!selectedContestId) return;
@@ -4916,6 +4929,9 @@ export default function App() {
                       <button type="button" className="ctaBtn ctaBtnLarge" onClick={primaryOnClick}>{primaryAction.label}</button>
                       <button type="button" className="secondary" onClick={() => openContestLeaderboard(selectedContest.id)}>Leaderboard</button>
                       <button type="button" className="secondary" onClick={() => setShowMyGroupsPanel((prev) => !prev)}>My Groups</button>
+                      {selectedContest.slug && selectedContest.status !== 'DRAFT' ? (
+                        <button type="button" className="secondary" onClick={() => void onShareContest()}>Share</button>
+                      ) : null}
                       {isContestCreator ? (
                         <button
                           type="button"
