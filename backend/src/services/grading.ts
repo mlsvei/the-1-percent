@@ -372,6 +372,59 @@ async function gradeStreakContest(contest: ContestRow): Promise<{ contestId: str
   return { contestId: contest.id, changedEntries };
 }
 
+// Normal grading only touches ACTIVE picks, so an admin correction has to
+// re-score already-resolved picks and replay each affected entry's streak.
+// Forfeits stay losses regardless of the corrected result.
+export async function regradeStreakPicks(
+  target: { propId: string } | { gameId: string },
+  resultKey: string | null
+): Promise<void> {
+  const [condition, targetId] =
+    'propId' in target ? ['prop_id = $1', target.propId] : ['prop_id is null and game_id = $1', target.gameId];
+
+  const client = await pool.connect();
+  try {
+    await client.query('begin');
+
+    const affected = await client.query<{ entryId: string }>(
+      `update streak_picks
+          set status = case when $2::text is null then 'VOIDED' when picked_winner = $2::text then 'WON' else 'LOST' end,
+              resolved_at = coalesce(resolved_at, now())
+        where ${condition} and status <> 'FORFEITED'
+        returning entry_id as "entryId"`,
+      [targetId, resultKey]
+    );
+
+    for (const entryId of new Set(affected.rows.map((row) => row.entryId))) {
+      const picks = await client.query<{ id: string; status: string }>(
+        'select id, status from streak_picks where entry_id = $1 order by created_at, id',
+        [entryId]
+      );
+
+      let current = 0;
+      let best = 0;
+      for (const pick of picks.rows) {
+        await client.query('update streak_picks set streak_before = $1 where id = $2', [current, pick.id]);
+        if (pick.status === 'WON') {
+          current += 1;
+          best = Math.max(best, current);
+        } else if (pick.status === 'LOST' || pick.status === 'FORFEITED') {
+          current = 0;
+        }
+      }
+
+      await client.query('update entries set current_streak = $1, best_streak = $2 where id = $3', [current, best, entryId]);
+    }
+
+    await client.query('commit');
+  } catch (error) {
+    await client.query('rollback');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function gradeContest(contestId: string, source = 'INGEST'): Promise<{ contestId: string; changedEntries: number }> {
   const contests = await getContestsForGrading(contestId);
   const contest = contests[0];

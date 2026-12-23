@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db.js';
-import { gradeContest } from '../services/grading.js';
+import { gradeContest, regradeStreakPicks } from '../services/grading.js';
 import { ensureGamesWeekColumn, ensureGamesFavoriteColumn } from '../services/game-ingest.js';
 import { ensureStreakSchema, buildStreakLeaderboardPickStatus, type StreakLeaderboardActivePickRow } from '../services/streak.js';
 import { refreshContestStatuses } from '../services/contest-status.js';
@@ -270,7 +270,7 @@ contestsRouter.patch('/contests/:contestId/games/:providerGameId/result', requir
     return;
   }
 
-  const contestResult = await query<{ id: string }>('select id from contests where id = $1', [req.params.contestId]);
+  const contestResult = await query<{ id: string; type: string }>('select id, type from contests where id = $1', [req.params.contestId]);
   if (!contestResult.rows[0]) {
     res.status(404).json({ error: 'Contest not found' });
     return;
@@ -316,6 +316,9 @@ contestsRouter.patch('/contests/:contestId/games/:providerGameId/result', requir
     return;
   }
 
+  if (hasWinner && contestResult.rows[0].type === 'STREAK') {
+    await regradeStreakPicks({ gameId: updated.rows[0].id }, payload.winner ?? null);
+  }
   await gradeContest(req.params.contestId, 'ADMIN_GAME_OVERRIDE');
 
   res.json({ ok: true, game: updated.rows[0] });

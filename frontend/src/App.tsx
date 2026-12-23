@@ -2416,7 +2416,7 @@ export default function App() {
 
   async function onOverrideStreakPropResult(propId: string, result: 'OPTION_A' | 'OPTION_B' | 'VOID') {
     if (!selectedContestId) return;
-    if (!window.confirm('Override this prop\'s result? This immediately regrades every active pick on it.')) return;
+    if (!window.confirm('Override this prop\'s result? This immediately regrades every pick on it.')) return;
     setError('');
     try {
       await api.overrideStreakPropResult(authToken, selectedContestId, propId, result);
@@ -2832,6 +2832,8 @@ export default function App() {
         setSavedPicks(saved.picks);
       }
     }
+
+    if (selectedContest?.type === 'STREAK') await loadStreakState(selectedContestId);
 
     setStatus(successMessage);
   }

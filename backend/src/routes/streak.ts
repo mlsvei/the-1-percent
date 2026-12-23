@@ -6,7 +6,7 @@ import { requireUser } from '../middleware/require-user.js';
 import { requireContestCreator } from '../middleware/require-contest-creator.js';
 import { refreshContestStatuses } from '../services/contest-status.js';
 import { ensureStreakSchema, hasGameLikelyStarted, verifyEspnTraceable } from '../services/streak.js';
-import { gradeContest } from '../services/grading.js';
+import { gradeContest, regradeStreakPicks } from '../services/grading.js';
 import type { NormalizedGame } from '../integrations/sportsdataio.js';
 import type { AuthenticatedRequest } from '../types.js';
 
@@ -310,16 +310,15 @@ streakRouter.patch(
       return;
     }
 
-    if (parsed.data.result === 'VOID') {
-      await query("update streak_props set status = 'VOID', result_key = null, graded_at = now() where id = $1", [propRow.id]);
-    } else {
-      const resultKey = parsed.data.result === 'OPTION_A' ? propRow.optionAKey : propRow.optionBKey;
-      await query("update streak_props set status = 'GRADED', result_key = $1, graded_at = now() where id = $2", [
-        resultKey,
-        propRow.id
-      ]);
-    }
+    const resultKey =
+      parsed.data.result === 'VOID' ? null : parsed.data.result === 'OPTION_A' ? propRow.optionAKey : propRow.optionBKey;
+    await query('update streak_props set status = $1, result_key = $2, graded_at = now() where id = $3', [
+      resultKey == null ? 'VOID' : 'GRADED',
+      resultKey,
+      propRow.id
+    ]);
 
+    await regradeStreakPicks({ propId: propRow.id }, resultKey);
     await gradeContest(req.params.contestId, 'ADMIN_PROP_OVERRIDE');
 
     res.json({ ok: true });
