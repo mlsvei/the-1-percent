@@ -220,6 +220,7 @@ export type Game = {
   winner: string | null;
   week: number | null;
   favoriteTeam: string | null;
+  resultOverridden: boolean;
 };
 
 export type CbbSpotMatchGame = {
@@ -781,7 +782,7 @@ export const api = {
     userId: string,
     contestId: string,
     providerGameId: string,
-    payload: { status?: string; homeScore?: number | null; awayScore?: number | null; winner?: string | null }
+    payload: { status?: string; homeScore?: number | null; awayScore?: number | null; winner?: string | null; unlock?: true }
   ) {
     return request<{ ok: boolean; game: Game }>(
       `/contests/${contestId}/games/${encodeURIComponent(providerGameId)}/result`,

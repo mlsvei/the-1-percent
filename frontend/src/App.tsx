@@ -2800,7 +2800,7 @@ export default function App() {
 
   async function applyGameResultOverride(
     providerGameId: string,
-    payload: { status?: string; homeScore?: number | null; awayScore?: number | null; winner?: string | null },
+    payload: Parameters<typeof api.overrideGameResult>[3],
     successMessage: string
   ) {
     if (!selectedContestId) return;
@@ -2866,16 +2866,26 @@ export default function App() {
   async function onQuickOverrideGameWinner(providerGameId: string, winner: string | null) {
     const confirmMessage =
       winner == null
-        ? "Clear this game's result? This immediately regrades every pick on it."
+        ? 'Void this game? It ends with no winner, and every pick on it is regraded.'
         : `Set the winner to ${winner}? This immediately regrades every pick on it.`;
     if (!window.confirm(confirmMessage)) return;
     setError('');
     try {
       await applyGameResultOverride(
         providerGameId,
-        { winner, status: winner == null ? undefined : 'FINAL' },
-        winner == null ? 'Game result cleared and contest regraded.' : 'Game result set and contest regraded.'
+        { winner, status: 'FINAL' },
+        winner == null ? 'Game voided and contest regraded.' : 'Game result set and contest regraded.'
       );
+    } catch (err) {
+      handleAppError(err);
+    }
+  }
+
+  async function onUnlockGameResult(providerGameId: string) {
+    if (!window.confirm('Unlock this game? The live score feed can change its result again.')) return;
+    setError('');
+    try {
+      await applyGameResultOverride(providerGameId, { unlock: true }, 'Game unlocked.');
     } catch (err) {
       handleAppError(err);
     }
@@ -5054,7 +5064,7 @@ export default function App() {
                           {games.map((game) => (
                             <li key={game.providerGameId}>
                               <span>{game.awayTeam} @ {game.homeTeam}</span>
-                              <span className="muted">{game.status}{game.winner ? `: ${game.winner}` : ''}</span>
+                              <span className="muted">{game.status}{game.winner ? `: ${game.winner}` : ''}{game.resultOverridden ? ' · Locked' : ''}</span>
                               <div className="row gap">
                                 <button
                                   type="button"
@@ -5077,6 +5087,15 @@ export default function App() {
                                 >
                                   Void
                                 </button>
+                                {game.resultOverridden ? (
+                                  <button
+                                    type="button"
+                                    className="secondary miniBtn"
+                                    onClick={() => void onUnlockGameResult(game.providerGameId)}
+                                  >
+                                    Unlock
+                                  </button>
+                                ) : null}
                               </div>
                             </li>
                           ))}

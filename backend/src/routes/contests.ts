@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { gradeContest, regradeStreakPicks } from '../services/grading.js';
-import { ensureGamesWeekColumn, ensureGamesFavoriteColumn } from '../services/game-ingest.js';
+import { ensureGamesWeekColumn, ensureGamesFavoriteColumn, ensureGamesResultOverriddenColumn } from '../services/game-ingest.js';
 import { ensureStreakSchema, buildStreakLeaderboardPickStatus, type StreakLeaderboardActivePickRow } from '../services/streak.js';
 import { refreshContestStatuses } from '../services/contest-status.js';
 import { buildUpcomingSpotMatches } from '../services/cbb-spot-matcher.js';
@@ -65,7 +65,8 @@ const overrideGameResultSchema = z
     status: z.string().min(1).optional(),
     homeScore: z.number().int().nullable().optional(),
     awayScore: z.number().int().nullable().optional(),
-    winner: z.string().min(1).nullable().optional()
+    winner: z.string().min(1).nullable().optional(),
+    unlock: z.literal(true).optional()
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Provide at least one field to override'
@@ -276,6 +277,8 @@ contestsRouter.patch('/contests/:contestId/games/:providerGameId/result', requir
     return;
   }
 
+  await ensureGamesResultOverriddenColumn();
+
   const payload = parsed.data;
   const hasStatus = Object.prototype.hasOwnProperty.call(payload, 'status');
   const hasHomeScore = Object.prototype.hasOwnProperty.call(payload, 'homeScore');
@@ -294,7 +297,8 @@ contestsRouter.patch('/contests/:contestId/games/:providerGameId/result', requir
       'set status = case when $3 then $4 else status end, ' +
       'home_score = case when $5 then $6 else home_score end, ' +
       'away_score = case when $7 then $8 else away_score end, ' +
-      'winner = case when $9 then $10 else winner end ' +
+      'winner = case when $9 then $10 else winner end, ' +
+      'result_overridden = $11 ' +
       'where contest_id = $1 and provider_game_id = $2 ' +
       'returning id, provider_game_id as "providerGameId", status, home_score as "homeScore", away_score as "awayScore", winner',
     [
@@ -307,7 +311,8 @@ contestsRouter.patch('/contests/:contestId/games/:providerGameId/result', requir
       hasAwayScore,
       payload.awayScore ?? null,
       hasWinner,
-      payload.winner ?? null
+      payload.winner ?? null,
+      !payload.unlock
     ]
   );
 
@@ -536,10 +541,11 @@ contestsRouter.get('/contests', async (_req, res) => {
 contestsRouter.get('/contests/:contestId/games', async (req, res) => {
   await ensureGamesWeekColumn();
   await ensureGamesFavoriteColumn();
+  await ensureGamesResultOverriddenColumn();
   const result = await query(
     `select id, provider_game_id as "providerGameId", sport, home_team as "homeTeam", away_team as "awayTeam",
             start_time as "startTime", status, home_score as "homeScore", away_score as "awayScore", winner, week,
-            favorite_team as "favoriteTeam"
+            favorite_team as "favoriteTeam", result_overridden as "resultOverridden"
      from games
      where contest_id = $1
      order by start_time asc`,

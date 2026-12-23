@@ -300,7 +300,7 @@ async function syncConferenceChampionsContest(contest: ContestRow): Promise<{ sy
            home_score = $6,
            away_score = $7,
            winner = $8
-       where id = $1`,
+       where id = $1 and not result_overridden`,
       [
         slot.id,
         latestFinal.awayTeam,
@@ -513,7 +513,7 @@ async function upsertContestGames(contestId: string, games: NormalizedGame[]): P
                winner = $9,
                week = coalesce($10, week),
                favorite_team = coalesce($11, favorite_team)
-           where id = $1`,
+           where id = $1 and not result_overridden`,
           [
             existingByMatchup.rows[0].id,
             game.sport,
@@ -546,7 +546,8 @@ async function upsertContestGames(contestId: string, games: NormalizedGame[]): P
            away_score = excluded.away_score,
            winner = excluded.winner,
            week = coalesce(excluded.week, games.week),
-           favorite_team = coalesce(excluded.favorite_team, games.favorite_team)`,
+           favorite_team = coalesce(excluded.favorite_team, games.favorite_team)
+         where not games.result_overridden`,
         [
           randomUUID(),
           contestId,
@@ -747,7 +748,7 @@ function streakSlateCutoff(dateKey: string): Date {
 async function getRecentUngradedStreakDates(contestId: string, todayKey: string): Promise<string[]> {
   const result = await query<{ day: string }>(
     `select distinct to_char(start_time at time zone 'America/New_York', 'YYYY-MM-DD') as day
-       from games where contest_id = $1 and winner is null`,
+       from games where contest_id = $1 and winner is null and not result_overridden`,
     [contestId]
   );
   const cutoff = new Date(`${todayKey}T00:00:00Z`);
@@ -1192,7 +1193,7 @@ async function syncUefaBracketContest(contest: ContestRow): Promise<{ syncedGame
            home_score = $7,
            away_score = $8,
            winner = $9
-       where id = $1`,
+       where id = $1 and not result_overridden`,
       [
         slot.id,
         'SOCCER',
@@ -1221,6 +1222,11 @@ export async function ensureGamesFavoriteColumn() {
   await query('alter table games add column if not exists favorite_team text');
 }
 
+// Marks a result an admin set by hand, so the score feed leaves it alone.
+export async function ensureGamesResultOverriddenColumn() {
+  await query('alter table games add column if not exists result_overridden boolean not null default false');
+}
+
 export async function syncContestGames(args: {
   contestId?: string;
   bracketFromDate?: string;
@@ -1229,6 +1235,7 @@ export async function syncContestGames(args: {
 }): Promise<SyncContestResult[]> {
   await ensureGamesWeekColumn();
   await ensureGamesFavoriteColumn();
+  await ensureGamesResultOverriddenColumn();
   await ensureStreakSchema();
   const includeBracketContests = args.includeBracketContests ?? true;
   const contests = await getContestsForIngest(args.contestId);
