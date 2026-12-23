@@ -2892,6 +2892,20 @@ export default function App() {
     }
   }
 
+  async function onLeaveGroup(groupId: string, groupName: string) {
+    if (!window.confirm(`Leave "${groupName}"? You'll need a new invite to rejoin if it's private.`)) return;
+    setError('');
+    try {
+      await api.leaveGroup(authToken, groupId);
+      setActiveTopPage('groups');
+      setTimeout(() => scrollToSection('groups-page'), 0);
+      await refreshAll(authToken, selectedGroupContestId || null);
+      setStatus('Left group.');
+    } catch (err) {
+      handleAppError(err);
+    }
+  }
+
   async function loadGroupPicksGrid(groupId: string, contestId: string, weekOrDateOverride?: number | string | null) {
     if (!authToken || !groupId || !contestId) return;
     setError('');
@@ -3669,6 +3683,13 @@ export default function App() {
                         Copy Invite Link
                       </button>
                     ) : null}
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => void onLeaveGroup(activeGroup.id, activeGroup.name)}
+                    >
+                      Leave Group
+                    </button>
                   </>
                 );
               })()}

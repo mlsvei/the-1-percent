@@ -615,6 +615,10 @@ export const api = {
     return request(`/groups/${groupId}/join`, { method: 'POST', body: JSON.stringify({ contestId }) }, userId);
   },
 
+  async leaveGroup(userId: string, groupId: string) {
+    return request<{ ok: boolean }>(`/groups/${groupId}/leave`, { method: 'POST' }, userId);
+  },
+
   async joinPrivateGroup(userId: string, contestId: string, name: string, password: string) {
     return request<{ ok: boolean; contestId: string; groupId: string }>(
       '/groups/private/join',

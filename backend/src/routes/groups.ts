@@ -292,6 +292,18 @@ groupsRouter.post('/groups/:groupId/join', requireUser, async (req: Authenticate
   res.json({ ok: true, contestId: parsed.data.contestId });
 });
 
+groupsRouter.post('/groups/:groupId/leave', requireUser, async (req: AuthenticatedRequest, res) => {
+  const groupIdValidation = uuidSchema.safeParse(req.params.groupId);
+  if (!groupIdValidation.success) {
+    res.status(400).json({ error: 'groupId must be a UUID' });
+    return;
+  }
+
+  await query('delete from group_members where group_id = $1 and user_id = $2', [req.params.groupId, req.userId]);
+
+  res.json({ ok: true });
+});
+
 groupsRouter.get('/groups/:groupId/leaderboard', requireUser, async (req: AuthenticatedRequest, res) => {
   const groupIdValidation = uuidSchema.safeParse(req.params.groupId);
   if (!groupIdValidation.success) {
