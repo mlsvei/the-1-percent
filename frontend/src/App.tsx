@@ -2798,6 +2798,44 @@ export default function App() {
     }
   }
 
+  async function applyGameResultOverride(
+    providerGameId: string,
+    payload: { status?: string; homeScore?: number | null; awayScore?: number | null; winner?: string | null },
+    successMessage: string
+  ) {
+    if (!selectedContestId) return;
+
+    await api.overrideGameResult(authToken, selectedContestId, providerGameId, payload);
+
+    const [gamesData, percentagesData] = await Promise.all([
+      api.contestGames(selectedContestId),
+      api.contestPickPercentages(selectedContestId)
+    ]);
+
+    setGames(gamesData.games);
+
+    const next: Record<string, Record<string, number>> = {};
+    for (const row of percentagesData.rows) {
+      if (!next[row.gameKey]) next[row.gameKey] = {};
+      next[row.gameKey][row.team] = row.percent;
+    }
+    setPickPercentagesByKey(next);
+
+    await refreshAll(authToken, selectedContestId);
+
+    if (selectedEntry) {
+      if (selectedContest?.type === 'BRACKET_NCAAM') {
+        const saved = await api.getBracket(authToken, selectedContestId, selectedEntry.id);
+        setSavedBracket(saved.picks);
+      } else {
+        const saved = await api.getPicks(authToken, selectedContestId, selectedEntry.id);
+        setSavedPicks(saved.picks);
+      }
+    }
+
+    setStatus(successMessage);
+  }
+
   async function onOverrideGameResult(e: FormEvent) {
     e.preventDefault();
     if (!selectedContestId || !overrideProviderGameId) return;
@@ -2817,35 +2855,25 @@ export default function App() {
     setError('');
 
     try {
-      await api.overrideGameResult(authToken, selectedContestId, overrideProviderGameId, payload);
+      await applyGameResultOverride(overrideProviderGameId, payload, 'Game result override saved and contest regraded.');
+    } catch (err) {
+      handleAppError(err);
+    }
+  }
 
-      const [gamesData, percentagesData] = await Promise.all([
-        api.contestGames(selectedContestId),
-        api.contestPickPercentages(selectedContestId)
-      ]);
-
-      setGames(gamesData.games);
-
-      const next: Record<string, Record<string, number>> = {};
-      for (const row of percentagesData.rows) {
-        if (!next[row.gameKey]) next[row.gameKey] = {};
-        next[row.gameKey][row.team] = row.percent;
-      }
-      setPickPercentagesByKey(next);
-
-      await refreshAll(authToken, selectedContestId);
-
-      if (selectedEntry) {
-        if (selectedContest?.type === 'BRACKET_NCAAM') {
-          const saved = await api.getBracket(authToken, selectedContestId, selectedEntry.id);
-          setSavedBracket(saved.picks);
-        } else {
-          const saved = await api.getPicks(authToken, selectedContestId, selectedEntry.id);
-          setSavedPicks(saved.picks);
-        }
-      }
-
-      setStatus('Game result override saved and contest regraded.');
+  async function onQuickOverrideGameWinner(providerGameId: string, winner: string | null) {
+    const confirmMessage =
+      winner == null
+        ? "Clear this game's result? This immediately regrades every pick on it."
+        : `Set the winner to ${winner}? This immediately regrades every pick on it.`;
+    if (!window.confirm(confirmMessage)) return;
+    setError('');
+    try {
+      await applyGameResultOverride(
+        providerGameId,
+        { winner, status: winner == null ? undefined : 'FINAL' },
+        winner == null ? 'Game result cleared and contest regraded.' : 'Game result set and contest regraded.'
+      );
     } catch (err) {
       handleAppError(err);
     }
@@ -5015,6 +5043,43 @@ export default function App() {
                       <h4>Run Grading Now</h4>
                       <p className="muted">Force a contest regrade immediately using the latest saved game results.</p>
                       <button type="button" onClick={() => void onRunContestGrading()}>Run Grading Now</button>
+                    </div>
+
+                    <div className="stack">
+                      <h4>Game Results</h4>
+                      {games.length > 0 ? (
+                        <ol className="list">
+                          {games.map((game) => (
+                            <li key={game.providerGameId}>
+                              <span>{game.awayTeam} @ {game.homeTeam}</span>
+                              <span className="muted">{game.status}{game.winner ? `: ${game.winner}` : ''}</span>
+                              <div className="row gap">
+                                <button
+                                  type="button"
+                                  className="secondary miniBtn"
+                                  onClick={() => void onQuickOverrideGameWinner(game.providerGameId, game.awayTeam)}
+                                >
+                                  Set {game.awayTeam}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="secondary miniBtn"
+                                  onClick={() => void onQuickOverrideGameWinner(game.providerGameId, game.homeTeam)}
+                                >
+                                  Set {game.homeTeam}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="secondary miniBtn"
+                                  onClick={() => void onQuickOverrideGameWinner(game.providerGameId, null)}
+                                >
+                                  Void
+                                </button>
+                              </div>
+                            </li>
+                          ))}
+                        </ol>
+                      ) : null}
                     </div>
 
                     <form className="stack" onSubmit={onOverrideGameResult}>
