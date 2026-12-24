@@ -182,6 +182,11 @@ function teamLogoUrlForSport(sport: string, teamName: string): string | null {
   return null;
 }
 
+function groupSummaryText(group: Group): string {
+  const visibility = group.visibility === 'PUBLIC' ? 'Public' : 'Private';
+  return group.memberCount == null ? visibility : `${visibility} · Group Size: ${group.memberCount}`;
+}
+
 function NavIcon({ d }: { d: string }) {
   return (
     <svg viewBox="0 0 24 24" className="navIcon" aria-hidden="true">
@@ -495,6 +500,9 @@ export default function App() {
   const [databaseHealth, setDatabaseHealth] = useState<import('./api').SystemDbHealth | null>(null);
   const [workerHealth, setWorkerHealth] = useState<import('./api').SystemWorkerHealth | null>(null);
 
+  // Which contest `groups` was last fetched for, so an empty list can be
+  // told apart from one that hasn't loaded yet.
+  const [groupsLoadedContestId, setGroupsLoadedContestId] = useState('');
   const [selectedGroupId, setSelectedGroupId] = useState(INITIAL_URL_STATE.initialPage === 'group-detail' ? INITIAL_URL_STATE.groupId : '');
   const [selectedGroupContestId, setSelectedGroupContestId] = useState(
     INITIAL_URL_STATE.initialPage === 'group-detail' || INITIAL_URL_STATE.initialPage === 'groups' ? INITIAL_URL_STATE.contestId : ''
@@ -1679,6 +1687,7 @@ export default function App() {
         if (!active) return;
         const scopedGroups = data.groups.filter((group) => group.contestId === groupsContestId);
         setGroups(scopedGroups);
+        setGroupsLoadedContestId(groupsContestId);
         if (scopedGroups.every((group) => group.id !== selectedGroupId)) {
           setSelectedGroupId('');
         }
@@ -3572,6 +3581,38 @@ export default function App() {
               ) : (
                 <>
                   <h3>{selectedGroupContest?.name ?? 'Contest'}</h3>
+                  <section className="card lift" id="groups-my-groups">
+                    <h3>My Groups</h3>
+                    {(() => {
+                      const myGroups = groups.filter((group) => group.contestId === selectedGroupContestId);
+                      if (myGroups.length === 0) {
+                        return (
+                          <p className="muted">
+                            {groupsLoadedContestId === selectedGroupContestId
+                              ? "You haven't joined any groups for this contest yet."
+                              : 'Loading your groups...'}
+                          </p>
+                        );
+                      }
+                      return (
+                        <ul className="list myGroupsList">
+                          {myGroups.map((group) => (
+                            <li key={group.id}>
+                              <strong>{group.name}</strong>
+                              <span>{groupSummaryText(group)}</span>
+                              <button
+                                type="button"
+                                className="secondary"
+                                onClick={() => void goToGroupDetail(group.id, selectedGroupContestId)}
+                              >
+                                Open Group
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      );
+                    })()}
+                  </section>
                   <section className="card lift" id="groups-controls">
                     <h3>Group Actions</h3>
                     <div className="grid two">
@@ -3666,26 +3707,6 @@ export default function App() {
                       </div>
                     </div>
                   </section>
-                  <div className="grid two groupSelectRow">
-                    <p className="muted">Select group</p>
-                    <select
-                      value={selectedGroupId}
-                      onChange={(e) => {
-                        const nextGroupId = e.target.value;
-                        if (nextGroupId && selectedGroupContestId) {
-                          void goToGroupDetail(nextGroupId, selectedGroupContestId);
-                        }
-                      }}
-                    >
-                      <option value="">Select group</option>
-                      {groups
-                  .filter((group) => !!selectedGroupContestId && group.contestId === selectedGroupContestId)
-                  .map((group) => (
-                        <option key={group.id} value={group.id}>{group.name}</option>
-                      ))}
-                    </select>
-                  </div>
-
                   {!groupSearchQuery.trim() ? (
                     <>
                       <h3>Popular Public Groups</h3>
@@ -4951,11 +4972,11 @@ export default function App() {
                           {myContestGroups.length === 0 ? (
                             <p className="muted">You haven't joined any groups for this contest yet.</p>
                           ) : (
-                            <ul className="list">
+                            <ul className="list myGroupsList">
                               {myContestGroups.map((group) => (
                                 <li key={group.id}>
                                   <strong>{group.name}</strong>
-                                  <span>{group.visibility} · {group.role}</span>
+                                  <span>{groupSummaryText(group)}</span>
                                   <button type="button" className="secondary" onClick={() => openGroupPage(group.id)}>Open Group</button>
                                 </li>
                               ))}

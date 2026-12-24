@@ -86,6 +86,7 @@ export type Group = {
   visibility: 'PUBLIC' | 'PRIVATE';
   joinCode: string | null;
   role: string;
+  memberCount?: number;
 };
 
 export type StreakPick = {

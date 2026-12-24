@@ -99,7 +99,8 @@ groupsRouter.get('/groups', requireUser, async (req: AuthenticatedRequest, res) 
   const result = await query(
     `select g.id, g.name, g.visibility, g.join_code as "joinCode", gm.role,
             g.owner_user_id as "ownerUserId", g.created_at as "createdAt",
-            gc.contest_id as "contestId"
+            gc.contest_id as "contestId",
+            (select count(*)::int from group_members gm_all where gm_all.group_id = g.id) as "memberCount"
      from group_members gm
      join groups g on g.id = gm.group_id
      join group_contests gc on gc.group_id = g.id

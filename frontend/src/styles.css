@@ -2916,9 +2916,40 @@ td {
   margin: 6px 0 0;
 }
 
-.groupSelectRow {
-  margin-top: 16px;
-  margin-bottom: 16px;
+/* Fixed columns so the size lines up from row to row. */
+.myGroupsList li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.myGroupsList li strong {
+  overflow-wrap: anywhere;
+}
+
+.myGroupsList li:last-child {
+  border-bottom: none;
+}
+
+@media (max-width: 700px) {
+  .myGroupsList li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 10px;
+  }
+
+  .myGroupsList li span {
+    font-size: 0.86rem;
+  }
+
+  .myGroupsList li button {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+#groups-my-groups,
+#groups-controls {
+  margin: 16px 0;
 }
 
 .uefaTiebreakerCard {
