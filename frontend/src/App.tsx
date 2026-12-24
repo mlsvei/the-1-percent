@@ -5893,8 +5893,10 @@ export default function App() {
                                           onClick={() => void onCreateStreakPick(game, game.awayTeam)}
                                           disabled={pickDisabled}
                                         >
-                                          {awayLogo ? <img className="nflPickTeamLogo" src={awayLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
-                                          <span>{game.awayTeam}</span>
+                                          <span className="streakTeamNameGroup">
+                                            {awayLogo ? <img className="nflPickTeamLogo" src={awayLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
+                                            <span>{game.awayTeam}</span>
+                                          </span>
                                           <span className="pickPct">{pickPercentFor(game.id, game.awayTeam)}</span>
                                         </button>
                                         <button
@@ -5903,8 +5905,10 @@ export default function App() {
                                           onClick={() => void onCreateStreakPick(game, game.homeTeam)}
                                           disabled={pickDisabled}
                                         >
-                                          {homeLogo ? <img className="nflPickTeamLogo" src={homeLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
-                                          <span>{game.homeTeam}</span>
+                                          <span className="streakTeamNameGroup">
+                                            {homeLogo ? <img className="nflPickTeamLogo" src={homeLogo} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
+                                            <span>{game.homeTeam}</span>
+                                          </span>
                                           <span className="pickPct">{pickPercentFor(game.id, game.homeTeam)}</span>
                                         </button>
                                       </div>

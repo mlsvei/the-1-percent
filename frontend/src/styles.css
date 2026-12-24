@@ -1301,8 +1301,37 @@ td {
   opacity: 0.78;
 }
 
-.streakBoard .teamPickBtn .pickPct {
-  margin-left: auto;
+/* Name | % picked | score. Equal outer columns keep the percentage truly
+   centered whether or not a row has a score or logo. */
+.streakBoard .teamPickBtn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.streakBoard .teamPickBtn .streakScoreValue {
+  justify-self: end;
+}
+
+/* Phones: tighten up so long names ("Indianapolis Colts") fit, and let the
+   name column grow past center rather than run into the percentage. */
+@media (max-width: 700px) {
+  .streakBoard .teamPickBtn {
+    grid-template-columns: minmax(min-content, 1fr) auto minmax(0, 1fr);
+    gap: 6px;
+    padding: 10px;
+  }
+
+  .streakBoard .teamPickBtn .streakTeamNameGroup {
+    gap: 6px;
+    font-size: 0.88rem;
+  }
+
+  .streakBoard .teamPickBtn .nflPickTeamLogo {
+    width: 28px;
+    height: 28px;
+    padding: 3px;
+    flex: 0 0 28px;
+  }
 }
 
 .saveMiss {
