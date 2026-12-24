@@ -7,6 +7,7 @@ import {
   Game,
   Group,
   GroupMember,
+  RemovedGroupMember,
   GroupPicksGrid,
   GroupStreakPicksGrid,
   PublicGroupRow,
@@ -503,7 +504,11 @@ export default function App() {
 
   // The owner's Manage Members panel. Carries its group id so it can never
   // show one group's members while another group is open; null = closed.
-  const [managedMembers, setManagedMembers] = useState<{ groupId: string; members: GroupMember[] } | null>(null);
+  const [managedMembers, setManagedMembers] = useState<{
+    groupId: string;
+    members: GroupMember[];
+    removed: RemovedGroupMember[];
+  } | null>(null);
   const [removingMemberId, setRemovingMemberId] = useState('');
   // Which contest `groups` was last fetched for, so an empty list can be
   // told apart from one that hasn't loaded yet.
@@ -2996,20 +3001,29 @@ export default function App() {
     setError('');
     try {
       const data = await api.groupMembers(authToken, groupId);
-      setManagedMembers({ groupId, members: data.members });
+      setManagedMembers({ groupId, members: data.members, removed: data.removed ?? [] });
     } catch (err) {
       handleAppError(err);
     }
   }
 
   async function onRemoveGroupMember(group: Group, member: GroupMember) {
-    if (!window.confirm(`Remove ${member.displayName} from "${group.name}"? Their contest entry and picks won't be affected.`)) return;
+    if (!window.confirm(`Remove ${member.displayName} from "${group.name}"? They won't be able to rejoin unless you allow them back. Their contest entry and picks won't be affected.`)) return;
     setError('');
     setRemovingMemberId(member.userId);
     try {
       await api.removeGroupMember(authToken, group.id, member.userId);
       setManagedMembers((prev) =>
-        prev?.groupId === group.id ? { ...prev, members: prev.members.filter((m) => m.userId !== member.userId) } : prev
+        prev?.groupId === group.id
+          ? {
+              ...prev,
+              members: prev.members.filter((m) => m.userId !== member.userId),
+              removed: [
+                { userId: member.userId, displayName: member.displayName, removedAt: new Date().toISOString() },
+                ...prev.removed
+              ]
+            }
+          : prev
       );
       setGroups((prev) =>
         prev.map((g) => (g.id === group.id && g.memberCount != null ? { ...g, memberCount: g.memberCount - 1 } : g))
@@ -3022,6 +3036,22 @@ export default function App() {
         await loadGroupPicksGrid(group.id, selectedGroupContestId);
       }
       setStatus(`${member.displayName} was removed from the group.`);
+    } catch (err) {
+      handleAppError(err);
+    } finally {
+      setRemovingMemberId('');
+    }
+  }
+
+  async function onAllowRemovedMember(groupId: string, member: RemovedGroupMember) {
+    setError('');
+    setRemovingMemberId(member.userId);
+    try {
+      await api.allowRemovedGroupMember(authToken, groupId, member.userId);
+      setManagedMembers((prev) =>
+        prev?.groupId === groupId ? { ...prev, removed: prev.removed.filter((m) => m.userId !== member.userId) } : prev
+      );
+      setStatus(`${member.displayName} can now rejoin the group.`);
     } catch (err) {
       handleAppError(err);
     } finally {
@@ -3863,6 +3893,28 @@ export default function App() {
                             </li>
                           ))}
                         </ul>
+                        {managedMembers.removed.length > 0 ? (
+                          <>
+                            <h3>Removed</h3>
+                            <p className="muted">These people can't rejoin unless you allow them back.</p>
+                            <ul className="list myGroupsList">
+                              {managedMembers.removed.map((member) => (
+                                <li key={member.userId}>
+                                  <strong>{member.displayName}</strong>
+                                  <span className="muted">Removed {new Date(member.removedAt).toLocaleDateString()}</span>
+                                  <button
+                                    type="button"
+                                    className="secondary"
+                                    disabled={Boolean(removingMemberId)}
+                                    onClick={() => void onAllowRemovedMember(activeGroup.id, member)}
+                                  >
+                                    Allow Back
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          </>
+                        ) : null}
                       </section>
                     ) : null}
                   </>

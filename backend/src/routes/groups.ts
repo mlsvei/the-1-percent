@@ -5,9 +5,12 @@ import { query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
 import { effectiveWeekFor } from './entries.js';
 import { hasGameLikelyStarted, buildStreakLeaderboardPickStatus, type StreakLeaderboardActivePickRow } from '../services/streak.js';
+import { ensureGroupRemovalsTable, isRemovedFromGroup } from '../services/group-removals.js';
 import type { AuthenticatedRequest } from '../types.js';
 
 export const groupsRouter = Router();
+
+const REMOVED_MESSAGE = "The group owner removed you from this group, so you can't rejoin unless they allow you back.";
 
 const uuidSchema = z.string().uuid();
 
@@ -233,6 +236,11 @@ groupsRouter.post('/groups/private/join', requireUser, async (req: Authenticated
     return;
   }
 
+  if (await isRemovedFromGroup(group.id, req.userId!)) {
+    res.status(403).json({ error: REMOVED_MESSAGE });
+    return;
+  }
+
   await query(
     'insert into group_members (group_id, user_id, role) values ($1, $2, $3) on conflict (group_id, user_id) do nothing',
     [group.id, req.userId, 'MEMBER']
@@ -285,6 +293,11 @@ groupsRouter.post('/groups/:groupId/join', requireUser, async (req: Authenticate
     return;
   }
 
+  if (await isRemovedFromGroup(req.params.groupId, req.userId!)) {
+    res.status(403).json({ error: REMOVED_MESSAGE });
+    return;
+  }
+
   await query(
     'insert into group_members (group_id, user_id, role) values ($1, $2, $3) on conflict (group_id, user_id) do nothing',
     [req.params.groupId, req.userId, 'MEMBER']
@@ -331,7 +344,16 @@ async function requireGroupOwner(req: AuthenticatedRequest, res: Response): Prom
 
 groupsRouter.get('/groups/:groupId/members', requireUser, async (req: AuthenticatedRequest, res) => {
   if (!(await requireGroupOwner(req, res))) return;
+  await ensureGroupRemovalsTable();
 
+  const removed = await query(
+    `select r.user_id as "userId", u.display_name as "displayName", r.removed_at as "removedAt"
+     from group_removed_members r
+     join users u on u.id = r.user_id
+     where r.group_id = $1
+     order by r.removed_at desc`,
+    [req.params.groupId]
+  );
   const result = await query(
     `select gm.user_id as "userId", u.display_name as "displayName", gm.role, gm.joined_at as "joinedAt"
      from group_members gm
@@ -341,7 +363,7 @@ groupsRouter.get('/groups/:groupId/members', requireUser, async (req: Authentica
     [req.params.groupId]
   );
 
-  res.json({ members: result.rows });
+  res.json({ members: result.rows, removed: removed.rows });
 });
 
 groupsRouter.delete('/groups/:groupId/members/:userId', requireUser, async (req: AuthenticatedRequest, res) => {
@@ -355,8 +377,31 @@ groupsRouter.delete('/groups/:groupId/members/:userId', requireUser, async (req:
     return;
   }
 
+  // Block first, so there's no gap where they could rejoin in between.
+  await ensureGroupRemovalsTable();
+  await query(
+    `insert into group_removed_members (group_id, user_id)
+     select group_id, user_id from group_members where group_id = $1 and user_id = $2
+     on conflict (group_id, user_id) do nothing`,
+    [req.params.groupId, req.params.userId]
+  );
+
   // Only the membership goes away - their contest entry and picks are theirs.
   await query('delete from group_members where group_id = $1 and user_id = $2', [req.params.groupId, req.params.userId]);
+
+  res.json({ ok: true });
+});
+
+// Lifts the block only; the person still has to rejoin themselves.
+groupsRouter.delete('/groups/:groupId/removed/:userId', requireUser, async (req: AuthenticatedRequest, res) => {
+  if (!uuidSchema.safeParse(req.params.userId).success) {
+    res.status(400).json({ error: 'userId must be a UUID' });
+    return;
+  }
+  if (!(await requireGroupOwner(req, res))) return;
+
+  await ensureGroupRemovalsTable();
+  await query('delete from group_removed_members where group_id = $1 and user_id = $2', [req.params.groupId, req.params.userId]);
 
   res.json({ ok: true });
 });

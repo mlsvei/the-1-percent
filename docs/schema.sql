@@ -25,6 +25,13 @@ create table group_members (
   primary key (group_id, user_id)
 );
 
+create table group_removed_members (
+  group_id uuid not null references groups(id) on delete cascade,
+  user_id uuid not null references users(id) on delete cascade,
+  removed_at timestamptz not null default now(),
+  primary key (group_id, user_id)
+);
+
 create table contests (
   id uuid primary key,
   name text not null,

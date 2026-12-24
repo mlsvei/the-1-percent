@@ -97,6 +97,12 @@ export type GroupMember = {
   joinedAt: string;
 };
 
+export type RemovedGroupMember = {
+  userId: string;
+  displayName: string;
+  removedAt: string;
+};
+
 export type StreakPick = {
   id: string;
   gameId: string;
@@ -630,11 +636,15 @@ export const api = {
   },
 
   async groupMembers(userId: string, groupId: string) {
-    return request<{ members: GroupMember[] }>(`/groups/${groupId}/members`, {}, userId);
+    return request<{ members: GroupMember[]; removed: RemovedGroupMember[] }>(`/groups/${groupId}/members`, {}, userId);
   },
 
   async removeGroupMember(userId: string, groupId: string, memberUserId: string) {
     return request<{ ok: boolean }>(`/groups/${groupId}/members/${memberUserId}`, { method: 'DELETE' }, userId);
+  },
+
+  async allowRemovedGroupMember(userId: string, groupId: string, memberUserId: string) {
+    return request<{ ok: boolean }>(`/groups/${groupId}/removed/${memberUserId}`, { method: 'DELETE' }, userId);
   },
 
   async joinPrivateGroup(userId: string, contestId: string, name: string, password: string) {

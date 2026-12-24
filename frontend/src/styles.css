@@ -2960,6 +2960,10 @@ td {
   margin: 14px 0;
 }
 
+#group-members .list + h3 {
+  margin-top: 18px;
+}
+
 #groups-my-groups,
 #groups-controls {
   margin: 16px 0;
