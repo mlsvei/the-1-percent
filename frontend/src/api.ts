@@ -87,6 +87,14 @@ export type Group = {
   joinCode: string | null;
   role: string;
   memberCount?: number;
+  ownerUserId?: string;
+};
+
+export type GroupMember = {
+  userId: string;
+  displayName: string;
+  role: string;
+  joinedAt: string;
 };
 
 export type StreakPick = {
@@ -619,6 +627,14 @@ export const api = {
 
   async leaveGroup(userId: string, groupId: string) {
     return request<{ ok: boolean }>(`/groups/${groupId}/leave`, { method: 'POST' }, userId);
+  },
+
+  async groupMembers(userId: string, groupId: string) {
+    return request<{ members: GroupMember[] }>(`/groups/${groupId}/members`, {}, userId);
+  },
+
+  async removeGroupMember(userId: string, groupId: string, memberUserId: string) {
+    return request<{ ok: boolean }>(`/groups/${groupId}/members/${memberUserId}`, { method: 'DELETE' }, userId);
   },
 
   async joinPrivateGroup(userId: string, contestId: string, name: string, password: string) {

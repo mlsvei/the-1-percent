@@ -2941,10 +2941,23 @@ td {
     font-size: 0.86rem;
   }
 
-  .myGroupsList li button {
+  .myGroupsList li button,
+  .myGroupsList li .leaderboardYouTag {
     grid-column: 2;
     grid-row: 1 / span 2;
   }
+}
+
+.myGroupsList li .leaderboardYouTag {
+  justify-self: end;
+}
+
+.groupDetailActions {
+  flex-wrap: wrap;
+}
+
+#group-members {
+  margin: 14px 0;
 }
 
 #groups-my-groups,

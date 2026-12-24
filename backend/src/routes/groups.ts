@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
@@ -301,6 +301,62 @@ groupsRouter.post('/groups/:groupId/leave', requireUser, async (req: Authenticat
   }
 
   await query('delete from group_members where group_id = $1 and user_id = $2', [req.params.groupId, req.userId]);
+
+  res.json({ ok: true });
+});
+
+// Resolves the group and confirms the caller owns it, sending the error
+// response itself when not. Ownership comes from groups.owner_user_id, not
+// the membership role, since an owner who leaves and rejoins is a MEMBER.
+async function requireGroupOwner(req: AuthenticatedRequest, res: Response): Promise<boolean> {
+  if (!uuidSchema.safeParse(req.params.groupId).success) {
+    res.status(400).json({ error: 'groupId must be a UUID' });
+    return false;
+  }
+  const result = await query<{ ownerUserId: string }>(
+    'select owner_user_id as "ownerUserId" from groups where id = $1',
+    [req.params.groupId]
+  );
+  const group = result.rows[0];
+  if (!group) {
+    res.status(404).json({ error: 'Group not found' });
+    return false;
+  }
+  if (group.ownerUserId !== req.userId) {
+    res.status(403).json({ error: 'Only the group owner can manage members' });
+    return false;
+  }
+  return true;
+}
+
+groupsRouter.get('/groups/:groupId/members', requireUser, async (req: AuthenticatedRequest, res) => {
+  if (!(await requireGroupOwner(req, res))) return;
+
+  const result = await query(
+    `select gm.user_id as "userId", u.display_name as "displayName", gm.role, gm.joined_at as "joinedAt"
+     from group_members gm
+     join users u on u.id = gm.user_id
+     where gm.group_id = $1
+     order by gm.joined_at, u.display_name`,
+    [req.params.groupId]
+  );
+
+  res.json({ members: result.rows });
+});
+
+groupsRouter.delete('/groups/:groupId/members/:userId', requireUser, async (req: AuthenticatedRequest, res) => {
+  if (!uuidSchema.safeParse(req.params.userId).success) {
+    res.status(400).json({ error: 'userId must be a UUID' });
+    return;
+  }
+  if (!(await requireGroupOwner(req, res))) return;
+  if (req.params.userId === req.userId) {
+    res.status(400).json({ error: 'Use Leave Group to remove yourself' });
+    return;
+  }
+
+  // Only the membership goes away - their contest entry and picks are theirs.
+  await query('delete from group_members where group_id = $1 and user_id = $2', [req.params.groupId, req.params.userId]);
 
   res.json({ ok: true });
 });

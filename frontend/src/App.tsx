@@ -6,6 +6,7 @@ import {
   Entry,
   Game,
   Group,
+  GroupMember,
   GroupPicksGrid,
   GroupStreakPicksGrid,
   PublicGroupRow,
@@ -500,6 +501,10 @@ export default function App() {
   const [databaseHealth, setDatabaseHealth] = useState<import('./api').SystemDbHealth | null>(null);
   const [workerHealth, setWorkerHealth] = useState<import('./api').SystemWorkerHealth | null>(null);
 
+  // The owner's Manage Members panel. Carries its group id so it can never
+  // show one group's members while another group is open; null = closed.
+  const [managedMembers, setManagedMembers] = useState<{ groupId: string; members: GroupMember[] } | null>(null);
+  const [removingMemberId, setRemovingMemberId] = useState('');
   // Which contest `groups` was last fetched for, so an empty list can be
   // told apart from one that hasn't loaded yet.
   const [groupsLoadedContestId, setGroupsLoadedContestId] = useState('');
@@ -2949,6 +2954,7 @@ export default function App() {
     setGroupPicksGrid(null);
     setGroupPicksWeek(null);
     setGroupStreakPicksGrid(null);
+    setManagedMembers(null);
     setActiveTopPage('group-detail');
     setTimeout(() => scrollToSection('group-detail-page'), 0);
     await loadLeaderboard(groupId, contestId);
@@ -2979,6 +2985,47 @@ export default function App() {
       setStatus('Left group.');
     } catch (err) {
       handleAppError(err);
+    }
+  }
+
+  async function onToggleManageMembers(groupId: string) {
+    if (managedMembers?.groupId === groupId) {
+      setManagedMembers(null);
+      return;
+    }
+    setError('');
+    try {
+      const data = await api.groupMembers(authToken, groupId);
+      setManagedMembers({ groupId, members: data.members });
+    } catch (err) {
+      handleAppError(err);
+    }
+  }
+
+  async function onRemoveGroupMember(group: Group, member: GroupMember) {
+    if (!window.confirm(`Remove ${member.displayName} from "${group.name}"? Their contest entry and picks won't be affected.`)) return;
+    setError('');
+    setRemovingMemberId(member.userId);
+    try {
+      await api.removeGroupMember(authToken, group.id, member.userId);
+      setManagedMembers((prev) =>
+        prev?.groupId === group.id ? { ...prev, members: prev.members.filter((m) => m.userId !== member.userId) } : prev
+      );
+      setGroups((prev) =>
+        prev.map((g) => (g.id === group.id && g.memberCount != null ? { ...g, memberCount: g.memberCount - 1 } : g))
+      );
+      setLeaderboardRows((prev) => prev.filter((row) => row.userId !== member.userId));
+      // Drop the cached picks so Group Picks reloads without them.
+      setGroupPicksGrid(null);
+      setGroupStreakPicksGrid(null);
+      if (groupViewMode === 'picks' && selectedGroupContestId) {
+        await loadGroupPicksGrid(group.id, selectedGroupContestId);
+      }
+      setStatus(`${member.displayName} was removed from the group.`);
+    } catch (err) {
+      handleAppError(err);
+    } finally {
+      setRemovingMemberId('');
     }
   }
 
@@ -3753,6 +3800,10 @@ export default function App() {
                 return (
                   <>
                     <p className="muted">{activeGroup.visibility} · {activeGroup.role}</p>
+                    {activeGroup.memberCount != null ? (
+                      <p className="muted">Group Size: {activeGroup.memberCount}</p>
+                    ) : null}
+                    <div className="row gap groupDetailActions">
                     {activeGroup.visibility === 'PRIVATE' && activeGroup.joinCode && selectedGroupContestId ? (
                       <button
                         type="button"
@@ -3778,6 +3829,42 @@ export default function App() {
                     >
                       Leave Group
                     </button>
+                    {activeGroup.ownerUserId === userId ? (
+                      <button
+                        type="button"
+                        className="secondary"
+                        aria-expanded={managedMembers?.groupId === activeGroup.id}
+                        onClick={() => void onToggleManageMembers(activeGroup.id)}
+                      >
+                        Manage Members
+                      </button>
+                    ) : null}
+                    </div>
+                    {managedMembers?.groupId === activeGroup.id ? (
+                      <section className="card" id="group-members">
+                        <h3>Members</h3>
+                        <ul className="list myGroupsList">
+                          {managedMembers.members.map((member) => (
+                            <li key={member.userId}>
+                              <strong>{member.displayName}</strong>
+                              <span className="muted">Joined {new Date(member.joinedAt).toLocaleDateString()}</span>
+                              {member.userId === userId ? (
+                                <span className="leaderboardYouTag">You</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="secondary"
+                                  disabled={Boolean(removingMemberId)}
+                                  onClick={() => void onRemoveGroupMember(activeGroup, member)}
+                                >
+                                  {removingMemberId === member.userId ? 'Removing...' : 'Remove'}
+                                </button>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    ) : null}
                   </>
                 );
               })()}
