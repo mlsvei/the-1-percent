@@ -29,6 +29,12 @@ const createGroupSchema = z.object({
   }
 });
 
+const updateGroupSchema = z.object({
+  name: z.string().trim().min(2),
+  visibility: z.enum(['PUBLIC', 'PRIVATE']),
+  password: z.string().trim().optional()
+});
+
 const joinGroupSchema = z.object({
   contestId: z.string().uuid(),
   joinCode: z.string().optional()
@@ -336,11 +342,51 @@ async function requireGroupOwner(req: AuthenticatedRequest, res: Response): Prom
     return false;
   }
   if (group.ownerUserId !== req.userId) {
-    res.status(403).json({ error: 'Only the group owner can manage members' });
+    res.status(403).json({ error: 'Only the group owner can do that' });
     return false;
   }
   return true;
 }
+
+groupsRouter.patch('/groups/:groupId', requireUser, async (req: AuthenticatedRequest, res) => {
+  const parsed = updateGroupSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Enter a group name of at least 2 characters and choose public or private' });
+    return;
+  }
+  if (!(await requireGroupOwner(req, res))) return;
+
+  const { name, visibility, password } = parsed.data;
+  if (visibility === 'PRIVATE' && (!password || password.length < 4)) {
+    res.status(400).json({ error: 'Private groups require a password with at least 4 characters' });
+    return;
+  }
+
+  // Names are unique per contest because private groups are joined by name.
+  const duplicate = await query(
+    `select 1
+       from groups g
+       join group_contests gc on gc.group_id = g.id
+      where gc.contest_id in (select contest_id from group_contests where group_id = $1)
+        and g.id <> $1 and lower(g.name) = lower($2)
+      limit 1`,
+    [req.params.groupId, name]
+  );
+  if (duplicate.rows[0]) {
+    res.status(409).json({ error: 'A group with that name already exists for this contest' });
+    return;
+  }
+
+  const joinCode = visibility === 'PRIVATE' ? password! : null;
+  await query('update groups set name = $2, visibility = $3, join_code = $4 where id = $1', [
+    req.params.groupId,
+    name,
+    visibility,
+    joinCode
+  ]);
+
+  res.json({ id: req.params.groupId, name, visibility, joinCode });
+});
 
 groupsRouter.get('/groups/:groupId/members', requireUser, async (req: AuthenticatedRequest, res) => {
   if (!(await requireGroupOwner(req, res))) return;

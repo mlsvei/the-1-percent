@@ -2956,6 +2956,26 @@ td {
   flex-wrap: wrap;
 }
 
+.groupTitleRow {
+  margin-bottom: 12px;
+}
+
+#group-settings .errorInline {
+  margin: 0;
+  color: #ff6b6b;
+}
+
+.groupTitleRow h2 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.groupTitleRow .iconBtn {
+  flex: 0 0 auto;
+}
+
+#group-settings,
 #group-members {
   margin: 14px 0;
 }

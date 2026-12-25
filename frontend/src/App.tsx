@@ -189,6 +189,9 @@ function groupSummaryText(group: Group): string {
   return group.memberCount == null ? visibility : `${visibility} · Group Size: ${group.memberCount}`;
 }
 
+const ICON_SETTINGS =
+  'M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54a6.9 6.9 0 0 0 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61l-2.01-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z';
+
 function NavIcon({ d }: { d: string }) {
   return (
     <svg viewBox="0 0 24 24" className="navIcon" aria-hidden="true">
@@ -509,6 +512,16 @@ export default function App() {
     members: GroupMember[];
     removed: RemovedGroupMember[];
   } | null>(null);
+  // Draft for the owner's group settings form; null = closed. Its error is
+  // shown in the form because the status bar's message fades away.
+  const [groupSettings, setGroupSettings] = useState<{
+    groupId: string;
+    name: string;
+    visibility: 'PUBLIC' | 'PRIVATE';
+    password: string;
+    error: string;
+  } | null>(null);
+  const [isSavingGroupSettings, setIsSavingGroupSettings] = useState(false);
   const [removingMemberId, setRemovingMemberId] = useState('');
   // Which contest `groups` was last fetched for, so an empty list can be
   // told apart from one that hasn't loaded yet.
@@ -2960,6 +2973,7 @@ export default function App() {
     setGroupPicksWeek(null);
     setGroupStreakPicksGrid(null);
     setManagedMembers(null);
+    setGroupSettings(null);
     setActiveTopPage('group-detail');
     setTimeout(() => scrollToSection('group-detail-page'), 0);
     await loadLeaderboard(groupId, contestId);
@@ -2990,6 +3004,53 @@ export default function App() {
       setStatus('Left group.');
     } catch (err) {
       handleAppError(err);
+    }
+  }
+
+  function onToggleGroupSettings(group: Group) {
+    setGroupSettings((prev) =>
+      prev?.groupId === group.id
+        ? null
+        : { groupId: group.id, name: group.name, visibility: group.visibility, password: group.joinCode ?? '', error: '' }
+    );
+  }
+
+  async function onSaveGroupSettings(e: FormEvent) {
+    e.preventDefault();
+    if (!groupSettings) return;
+    const { groupId, visibility } = groupSettings;
+    const name = groupSettings.name.trim();
+    const password = groupSettings.password.trim();
+    const showError = (error: string) =>
+      setGroupSettings((prev) => (prev?.groupId === groupId ? { ...prev, error } : prev));
+    if (name.length < 2) {
+      showError('Group name must be at least 2 characters.');
+      return;
+    }
+    if (visibility === 'PRIVATE' && password.length < 4) {
+      showError('Private groups require a password with at least 4 characters.');
+      return;
+    }
+    setIsSavingGroupSettings(true);
+    try {
+      const saved = await api.updateGroup(authToken, groupId, {
+        name,
+        visibility,
+        password: visibility === 'PRIVATE' ? password : undefined
+      });
+      setGroups((prev) =>
+        prev.map((g) =>
+          g.id === groupId ? { ...g, name: saved.name, visibility: saved.visibility, joinCode: saved.joinCode } : g
+        )
+      );
+      setGroupSettings(null);
+      setStatus('Group settings saved.');
+      await refreshPopularGroups(selectedGroupContestId);
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401) handleAppError(err);
+      else showError(err instanceof Error ? err.message : 'Unexpected error.');
+    } finally {
+      setIsSavingGroupSettings(false);
     }
   }
 
@@ -3823,12 +3884,75 @@ export default function App() {
               >
                 ← Groups
               </button>
-              <h2>{groups.find((group) => group.id === selectedGroupId)?.name ?? 'Group'}</h2>
               {(() => {
                 const activeGroup = groups.find((group) => group.id === selectedGroupId);
-                if (!activeGroup) return null;
+                if (!activeGroup) return <h2>Group</h2>;
+                const settings = groupSettings?.groupId === activeGroup.id ? groupSettings : null;
                 return (
                   <>
+                    <div className="row gap groupTitleRow">
+                      <h2>{activeGroup.name}</h2>
+                      {activeGroup.ownerUserId === userId ? (
+                        <button
+                          type="button"
+                          className="iconBtn"
+                          aria-label="Group settings"
+                          title="Group settings"
+                          aria-expanded={Boolean(settings)}
+                          onClick={() => onToggleGroupSettings(activeGroup)}
+                        >
+                          <NavIcon d={ICON_SETTINGS} />
+                        </button>
+                      ) : null}
+                    </div>
+                    {settings ? (
+                      <form className="card stack" id="group-settings" onSubmit={onSaveGroupSettings}>
+                        <h3>Group Settings</h3>
+                        <label className="fieldLabel" htmlFor="group-settings-name">Group name</label>
+                        <input
+                          id="group-settings-name"
+                          value={settings.name}
+                          onChange={(e) => setGroupSettings({ ...settings, name: e.target.value, error: '' })}
+                        />
+                        <label className="fieldLabel" htmlFor="group-settings-visibility">Who can join</label>
+                        <select
+                          id="group-settings-visibility"
+                          value={settings.visibility}
+                          onChange={(e) =>
+                            setGroupSettings({ ...settings, visibility: e.target.value as 'PUBLIC' | 'PRIVATE', error: '' })
+                          }
+                        >
+                          <option value="PUBLIC">Public - anyone can join</option>
+                          <option value="PRIVATE">Private - password needed</option>
+                        </select>
+                        {settings.visibility === 'PRIVATE' ? (
+                          <>
+                            <label className="fieldLabel" htmlFor="group-settings-password">Group password</label>
+                            <input
+                              id="group-settings-password"
+                              value={settings.password}
+                              autoComplete="off"
+                              onChange={(e) => setGroupSettings({ ...settings, password: e.target.value, error: '' })}
+                            />
+                          </>
+                        ) : null}
+                        {activeGroup.visibility === 'PRIVATE' &&
+                        (settings.visibility !== 'PRIVATE' ||
+                          settings.name.trim().toLowerCase() !== activeGroup.name.toLowerCase() ||
+                          settings.password.trim() !== (activeGroup.joinCode ?? '')) ? (
+                          <p className="muted">
+                            Invite links you've already sent will stop working. Current members stay in the group.
+                          </p>
+                        ) : null}
+                        {settings.error ? <p className="errorInline" role="alert">{settings.error}</p> : null}
+                        <div className="row gap">
+                          <button type="submit" className="ctaBtn" disabled={isSavingGroupSettings}>
+                            {isSavingGroupSettings ? 'Saving...' : 'Save'}
+                          </button>
+                          <button type="button" className="secondary" onClick={() => setGroupSettings(null)}>Cancel</button>
+                        </div>
+                      </form>
+                    ) : null}
                     <p className="muted">{activeGroup.visibility} · {activeGroup.role}</p>
                     {activeGroup.memberCount != null ? (
                       <p className="muted">Group Size: {activeGroup.memberCount}</p>

@@ -635,6 +635,18 @@ export const api = {
     return request<{ ok: boolean }>(`/groups/${groupId}/leave`, { method: 'POST' }, userId);
   },
 
+  async updateGroup(
+    userId: string,
+    groupId: string,
+    payload: { name: string; visibility: 'PUBLIC' | 'PRIVATE'; password?: string }
+  ) {
+    return request<{ id: string; name: string; visibility: 'PUBLIC' | 'PRIVATE'; joinCode: string | null }>(
+      `/groups/${groupId}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      userId
+    );
+  },
+
   async groupMembers(userId: string, groupId: string) {
     return request<{ members: GroupMember[]; removed: RemovedGroupMember[] }>(`/groups/${groupId}/members`, {}, userId);
   },
