@@ -2971,6 +2971,10 @@ td {
   overflow-wrap: anywhere;
 }
 
+.groupPassword {
+  overflow-wrap: anywhere;
+}
+
 .groupTitleRow .iconBtn {
   flex: 0 0 auto;
 }

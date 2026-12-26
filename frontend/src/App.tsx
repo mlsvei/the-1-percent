@@ -3957,6 +3957,9 @@ export default function App() {
                     {activeGroup.memberCount != null ? (
                       <p className="muted">Group Size: {activeGroup.memberCount}</p>
                     ) : null}
+                    {activeGroup.visibility === 'PRIVATE' && activeGroup.joinCode ? (
+                      <p className="muted groupPassword">Group Password: {activeGroup.joinCode}</p>
+                    ) : null}
                     <div className="row gap groupDetailActions">
                     {activeGroup.visibility === 'PRIVATE' && activeGroup.joinCode && selectedGroupContestId ? (
                       <button
