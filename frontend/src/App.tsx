@@ -63,7 +63,7 @@ type BracketDraftRow = {
   round: string;
 };
 
-type AppPage = 'home' | 'entries' | 'contest' | 'leaderboards' | 'groups' | 'group-detail' | 'user-stats' | 'profile' | 'how-to-play' | 'rules' | 'terms' | 'privacy';
+type AppPage = 'home' | 'entries' | 'contest' | 'leaderboards' | 'groups' | 'group-detail' | 'user-stats' | 'profile' | 'how-to-play' | 'rules' | 'terms' | 'privacy' | 'contact';
 type StatsReturnPage = Exclude<AppPage, 'user-stats'>;
 
 // A shared contest link looks like /nfl - a single bare path segment with
@@ -124,7 +124,7 @@ function parseInitialPageState() {
   else if (page === 'leaderboards') initialPage = 'leaderboards';
   else if (page === 'groups') initialPage = 'groups';
   else if (page === 'entries' || page === 'profile') initialPage = page;
-  else if (page === 'how-to-play' || page === 'rules' || page === 'terms' || page === 'privacy') initialPage = page;
+  else if (page === 'how-to-play' || page === 'rules' || page === 'terms' || page === 'privacy' || page === 'contact') initialPage = page;
   else if (contestId) initialPage = 'contest';
   // Optimistic: assume the slug resolves so there's no homepage flash
   // before snapping to the contest. The sharedSlug effect corrects course
@@ -183,6 +183,8 @@ function teamLogoUrlForSport(sport: string, teamName: string): string | null {
   if (sport === 'NHL') return nhlLogoUrl(teamName);
   return null;
 }
+
+const SUPPORT_EMAIL = 'support@the1percentpicks.com';
 
 function groupSummaryText(group: Group): string {
   const visibility = group.visibility === 'PUBLIC' ? 'Public' : 'Private';
@@ -1488,7 +1490,8 @@ export default function App() {
       activeTopPage === 'how-to-play' ||
       activeTopPage === 'rules' ||
       activeTopPage === 'terms' ||
-      activeTopPage === 'privacy'
+      activeTopPage === 'privacy' ||
+      activeTopPage === 'contact'
     ) {
       params.set('page', activeTopPage);
     }
@@ -2723,6 +2726,15 @@ export default function App() {
     }
   }
 
+  async function onCopySupportEmail() {
+    try {
+      await navigator.clipboard.writeText(SUPPORT_EMAIL);
+      setStatus('Email address copied!');
+    } catch {
+      window.prompt('Copy our email address:', SUPPORT_EMAIL);
+    }
+  }
+
   async function onSaveContestShare(e: FormEvent) {
     e.preventDefault();
     if (!selectedContestId) return;
@@ -3608,6 +3620,25 @@ export default function App() {
           <p>We use this information to run the contests, show leaderboards, and improve the product. We don't sell your personal information.</p>
           <p>Password reset and account emails are sent through a third-party transactional email provider solely to deliver those messages.</p>
           <p>This is placeholder copy and should be reviewed and replaced with a real privacy policy before relying on it.</p>
+        </section>
+      ) : null}
+
+      {activeTopPage === 'contact' ? (
+        <section className="card lift" id="contact-page">
+          <h2>Contact Us</h2>
+          <p>Have a question, a problem with your account, or a pick that looks like it was graded wrong? Send us an email.</p>
+          <p className="contactEmail"><a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></p>
+          <div className="row gap">
+            <button type="button" className="secondary" onClick={() => void onCopySupportEmail()}>Copy Email Address</button>
+          </div>
+          <h3>What to include</h3>
+          <ul>
+            <li>Your display name</li>
+            <li>The contest, and the game or pick you're asking about</li>
+            <li>A screenshot, if something looks wrong</li>
+          </ul>
+          <p>Please don't send us your password. We'll never ask for it.</p>
+          <p className="muted">We usually reply within 2 days.</p>
         </section>
       ) : null}
 
@@ -6273,6 +6304,9 @@ export default function App() {
           </button>
           <button type="button" className="contestNameLink" onClick={() => { setActiveTopPage('privacy'); setTimeout(() => scrollToSection('privacy-page'), 0); }}>
             Privacy Policy
+          </button>
+          <button type="button" className="contestNameLink" onClick={() => { setActiveTopPage('contact'); setTimeout(() => scrollToSection('contact-page'), 0); }}>
+            Contact Us
           </button>
         </nav>
         <p className="siteFooterCopyright muted">&copy; {new Date().getFullYear()} The 1%</p>

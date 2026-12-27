@@ -674,6 +674,20 @@ td {
   gap: 8px 20px;
 }
 
+.contactEmail {
+  font-size: 1.15rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+#contact-page h3 {
+  margin-top: 24px;
+}
+
+.contactEmail a {
+  color: var(--accent);
+}
+
 .siteFooterCopyright {
   font-size: 0.85rem;
 }
