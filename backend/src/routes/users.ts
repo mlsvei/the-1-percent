@@ -105,20 +105,6 @@ usersRouter.patch('/users/me/display-name', requireUser, async (req: Authenticat
   res.json({ id: req.userId, displayName: parsed.data.displayName });
 });
 
-usersRouter.get('/users/:id', async (req, res) => {
-  const result = await query(
-    'select id, email, display_name as "displayName", timezone, created_at as "createdAt" from users where id = $1',
-    [req.params.id]
-  );
-
-  if (!result.rows[0]) {
-    res.status(404).json({ error: 'User not found' });
-    return;
-  }
-
-  res.json(result.rows[0]);
-});
-
 usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedRequest, res) => {
   await ensureUserShareColumns();
 
