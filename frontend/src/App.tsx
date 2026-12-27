@@ -3451,7 +3451,7 @@ export default function App() {
 
                 {authMode === 'register' ? (
                   <p className="muted legalNote">
-                    By creating an account, you agree to our{' '}
+                    By creating an account, you confirm that you're 18 or older and agree to our{' '}
                     <button
                       type="button"
                       className="contestNameLink"
@@ -3572,6 +3572,7 @@ export default function App() {
         <section className="card lift" id="rules-page">
           <h2>Official Contest Rules</h2>
           <p className="muted">One rules section per contest type below - these apply to every contest of that type.</p>
+          <p>Every contest is free to enter, open to people 18 and older, and played for fun. There are no prizes.</p>
 
           <h3>Pick'em</h3>
           <p>Pick a winner for every game in the current week.</p>
@@ -3602,24 +3603,139 @@ export default function App() {
       ) : null}
 
       {activeTopPage === 'terms' ? (
-        <section className="card lift" id="terms-page">
+        <section className="card lift legalPage" id="terms-page">
           <h2>Terms of Service</h2>
-          <p className="muted">Last updated December 2026 - draft placeholder, not final legal copy.</p>
-          <p>The 1% is a free-to-play sports prediction game. There are no entry fees, no deposits, and no real-money wagering of any kind - picks are for leaderboard standing and bragging rights only.</p>
-          <p>You must provide accurate account information and are responsible for activity under your account. Don't attempt to manipulate leaderboards, create multiple accounts to gain an advantage, or disrupt the service for other players.</p>
-          <p>Contests, scoring rules, and any future prizes are subject to change at our discretion. We may suspend accounts that violate these terms.</p>
-          <p>This is placeholder copy and should be reviewed and replaced with real legal terms before relying on it.</p>
+          <p className="muted">Last updated December 26, 2026</p>
+          <p>These terms are an agreement between you and The 1% ("we" or "us"), and they cover your use of the1percentpicks.com and app.the1percentpicks.com. By creating an account or using the site, you agree to them. If you don't agree, please don't use the site.</p>
+
+          <h3>Who can play</h3>
+          <p>You must be at least 18 years old to create an account or enter a contest.</p>
+
+          <h3>Free to play, no prizes</h3>
+          <p>The 1% is a free sports prediction game played for fun. There are no entry fees, deposits, purchases or betting. We don't offer prizes. Points, streaks, badges and leaderboard positions have no cash value and can't be sold, transferred or exchanged for anything.</p>
+
+          <h3>Your account</h3>
+          <ul>
+            <li>Give us an email address that belongs to you, and keep it working so you can reset your password.</li>
+            <li>Keep your password private. You're responsible for what happens on your account.</li>
+            <li>Tell us right away if you think someone else has used your account.</li>
+          </ul>
+
+          <h3>Fair play</h3>
+          <p>You agree not to:</p>
+          <ul>
+            <li>Use more than one account to gain an advantage</li>
+            <li>Use bots or other automated tools to enter contests or collect data from the site</li>
+            <li>Take advantage of a bug or error instead of reporting it</li>
+            <li>Try to access someone else's account, or interfere with how the site works</li>
+            <li>Break the law, or harass or impersonate anyone</li>
+          </ul>
+
+          <h3>Names and groups</h3>
+          <p>You're responsible for the display names, group names and other text you add. Don't use anything hateful, threatening, obscene or misleading, or anything that violates someone else's rights. You give us permission to show this content on the site and in shared links as part of running the game. We may change or remove it if it breaks these terms.</p>
+          <p>Group owners decide who can join their groups and can remove members.</p>
+
+          <h3>Picks, scores and results</h3>
+          <ul>
+            <li>Picks lock when shown on the site. We can't accept late picks, even if a technical problem caused the delay.</li>
+            <li>Schedules, scores and player stats come from outside sources and can be late or wrong.</li>
+            <li>We may correct scores, results and leaderboards when we find a mistake, including after a contest ends.</li>
+            <li>We may change, postpone or cancel a contest. Our decisions on scoring and results are final.</li>
+          </ul>
+          <p>See the Official Contest Rules for how each contest type is scored.</p>
+
+          <h3>Teams and leagues</h3>
+          <p>The 1% is independent. We aren't affiliated with, sponsored by or endorsed by any league, team, school or player. Team names and logos belong to their owners and are used only to identify the games.</p>
+
+          <h3>Suspending or closing accounts</h3>
+          <p>You can stop using the site at any time, and you can ask us to delete your account by emailing us. We may remove entries, or suspend or close an account, if we reasonably believe these terms have been broken or if we need to protect the site or other players.</p>
+
+          <h3>No guarantees</h3>
+          <p>The site is provided "as is" and "as available". To the extent the law allows, we make no warranties of any kind, express or implied, including that the site will always be available, accurate or free of errors, or that saved picks and results will never be lost.</p>
+
+          <h3>Limits on our responsibility</h3>
+          <p>To the extent the law allows, The 1% and the person who operates it aren't liable for indirect, incidental, special or consequential damages, or for lost data, profits or opportunities, that come from using the site or being unable to use it. If we are found liable for anything, the total is limited to US $100. Nothing in these terms limits any responsibility or right that the law doesn't allow to be limited.</p>
+
+          <h3>Governing law</h3>
+          <p>California law applies to these terms, without regard to its conflict of law rules. Any dispute will be handled in the state or federal courts located in California, unless the law where you live gives you the right to bring it somewhere else. Please email us first so we can try to work it out.</p>
+
+          <h3>Changes to these terms</h3>
+          <p>We may update these terms. When we do, we'll post the new version here and change the date at the top. If a change is significant, we'll also post a notice on the site. Using the site after the changes take effect means you accept them.</p>
+
+          <h3>Contact</h3>
+          <p>Questions about these terms? Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</p>
         </section>
       ) : null}
 
       {activeTopPage === 'privacy' ? (
-        <section className="card lift" id="privacy-page">
+        <section className="card lift legalPage" id="privacy-page">
           <h2>Privacy Policy</h2>
-          <p className="muted">Last updated December 2026 - draft placeholder, not final legal copy.</p>
-          <p>We collect the information you give us when you create an account (email, display name, password) and the picks and activity you generate while using The 1%.</p>
-          <p>We use this information to run the contests, show leaderboards, and improve the product. We don't sell your personal information.</p>
-          <p>Password reset and account emails are sent through a third-party transactional email provider solely to deliver those messages.</p>
-          <p>This is placeholder copy and should be reviewed and replaced with a real privacy policy before relying on it.</p>
+          <p className="muted">Last updated December 26, 2026</p>
+          <p>This policy explains what information The 1% ("we" or "us") collects when you use the1percentpicks.com and app.the1percentpicks.com, how we use it, and the choices you have.</p>
+
+          <h3>Information we collect</h3>
+          <ul>
+            <li><strong>Account details:</strong> your email address, display name and password. Your password is stored in scrambled (hashed) form, so we can't read it. We also store a default time zone setting.</li>
+            <li><strong>Game activity:</strong> your picks, tiebreaker answers, entries, scores, streaks and rankings.</li>
+            <li><strong>Groups:</strong> the groups you create, join or are removed from. Group passwords are stored in readable form and shown to everyone in the group, so don't reuse a password from anywhere else.</li>
+            <li><strong>Messages:</strong> your email address and anything you send when you contact us.</li>
+            <li><strong>Technical information:</strong> the companies that host the site automatically receive details such as your IP address, browser type and the time of your visit.</li>
+          </ul>
+          <p>We don't ask for payment details, your home address, your phone number or your location.</p>
+
+          <h3>How we use it</h3>
+          <ul>
+            <li>To run your account, contests, groups and leaderboards</li>
+            <li>To send password reset emails and reply to your messages</li>
+            <li>To keep the site secure, fix problems and prevent cheating</li>
+            <li>To follow the law and enforce our Terms of Service</li>
+          </ul>
+          <p>We don't sell your personal information, and we don't share it for advertising.</p>
+
+          <h3>What other people can see</h3>
+          <ul>
+            <li><strong>Anyone:</strong> your display name, scores and rankings on public leaderboards, and on your player card if its link is shared.</li>
+            <li><strong>Signed-in players:</strong> your stats, your contest history, and your picks once games start or the contest locks.</li>
+            <li><strong>People in your groups:</strong> that you're a member, plus your results and your picks once games start.</li>
+          </ul>
+          <p>We don't show your email address to other players. You can change your display name at any time from your Profile page, so use a nickname if you don't want to be recognized.</p>
+
+          <h3>Companies that help us run the site</h3>
+          <p>These companies handle information for us, or receive it when your browser loads the site:</p>
+          <ul>
+            <li>Vercel (website hosting)</li>
+            <li>Render (server hosting)</li>
+            <li>Supabase (database)</li>
+            <li>Resend (password reset emails)</li>
+            <li>Namecheap and Google (receiving and answering support emails)</li>
+            <li>Google Fonts and Wikimedia (fonts and team logos, which your browser loads directly from them)</li>
+          </ul>
+          <p>We may also share information if the law requires it, to protect someone's safety or rights, or if the site is transferred to a new owner, who would have to honor this policy.</p>
+
+          <h3>Cookies and tracking</h3>
+          <p>We don't use advertising or analytics cookies. We use your browser's local storage to keep you signed in and to remember picks you make before signing in. Clearing your browser data removes both.</p>
+          <p>We don't track you across other websites, so the site works the same way if your browser sends a "Do Not Track" signal. The outside companies listed above may receive technical information under their own policies.</p>
+
+          <h3>How long we keep it</h3>
+          <p>We keep your information while your account is open. If you ask us to delete your account, we'll delete your account details and picks within 30 days, unless we need to keep something for legal or security reasons. Copies in backups may take longer to clear.</p>
+
+          <h3>Your choices</h3>
+          <p>You can email us to ask for a copy of your information, correct it, or delete your account. Please write from the email address on your account so we can confirm it's you. We offer this to everyone, wherever you live, and we won't treat you differently for asking.</p>
+
+          <h3>Security</h3>
+          <p>We use reasonable measures to protect your information, including encrypted connections and hashed passwords. No website is completely secure, so please use a password you don't use anywhere else.</p>
+
+          <h3>Age limit</h3>
+          <p>The 1% is for people 18 and older. We don't knowingly collect information from anyone under 18. If you think someone under 18 has signed up, email us and we'll delete the account.</p>
+
+          <h3>Where information is processed</h3>
+          <p>We run the site from the United States. If you use it from another country, your information will be processed in the United States.</p>
+
+          <h3>Changes to this policy</h3>
+          <p>If we change this policy, we'll post the new version here and update the date at the top. If a change is significant, we'll also post a notice on the site.</p>
+
+          <h3>Contact</h3>
+          <p>Questions or requests about your privacy? Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</p>
         </section>
       ) : null}
 
@@ -4880,8 +4996,7 @@ export default function App() {
                       Explore Contests
                     </button>
                   </div>
-                  <p className="muted heroFinePrint">No entry fees. No deposits. Just bragging rights and prizes.</p>
-                  <p className="muted heroFinePrint">Real prizes are coming to future contests - for now, it's all about leaderboard glory.</p>
+                  <p className="muted heroFinePrint">No entry fees. No deposits. Just bragging rights.</p>
                 </section>
               ) : null}
 

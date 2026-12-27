@@ -680,10 +680,12 @@ td {
   overflow-wrap: anywhere;
 }
 
-#contact-page h3 {
+#contact-page h3,
+.legalPage h3 {
   margin-top: 24px;
 }
 
+.legalPage a,
 .contactEmail a {
   color: var(--accent);
 }
