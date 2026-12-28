@@ -686,6 +686,7 @@ td {
 }
 
 .legalPage a,
+#contact-page a,
 .contactEmail a {
   color: var(--accent);
 }

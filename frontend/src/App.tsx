@@ -3755,6 +3755,11 @@ export default function App() {
           </ul>
           <p>Please don't send us your password. We'll never ask for it.</p>
           <p className="muted">We usually reply within 2 days.</p>
+          <h3>Follow us</h3>
+          <ul>
+            <li>X: <a href="https://x.com/1PercentPicks" target="_blank" rel="noopener noreferrer">@1PercentPicks</a></li>
+            <li>Instagram: <a href="https://www.instagram.com/1percentpicks/" target="_blank" rel="noopener noreferrer">@1percentpicks</a></li>
+          </ul>
         </section>
       ) : null}
 
