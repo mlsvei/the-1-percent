@@ -1,5 +1,10 @@
 import type { LeaderboardRow } from '../api';
 
+// A contest only awards Top 1% / Top 10% Finishes (and the 1% logo on its
+// leaderboard) once it has this many entries. Keep in sync with
+// backend/src/services/top-one-leaderboard.ts.
+export const MIN_ENTRIES_FOR_TOP_FINISH = 100;
+
 export function leaderboardDisplayName(row: LeaderboardRow): string {
   return row.displayName;
 }
@@ -29,7 +34,7 @@ export function percentileFromRank(totalEntries: number, rank: number): number {
 }
 
 export function topOneCutoffPoints(rows: Array<{ totalPoints: number }>): number {
-  if (rows.length === 0) return Number.POSITIVE_INFINITY;
+  if (rows.length < MIN_ENTRIES_FOR_TOP_FINISH) return Number.POSITIVE_INFINITY;
   const topCount = Math.max(1, Math.ceil(rows.length * 0.01));
   return rows[Math.min(rows.length - 1, topCount - 1)].totalPoints;
 }
@@ -62,7 +67,7 @@ export function percentileForMetric<T extends { userId: string }>(rows: T[], row
 }
 
 export function topOneCutoffByMetric<T>(rows: T[], getValue: (row: T) => number): number {
-  if (rows.length === 0) return Number.POSITIVE_INFINITY;
+  if (rows.length < MIN_ENTRIES_FOR_TOP_FINISH) return Number.POSITIVE_INFINITY;
   const topCount = Math.max(1, Math.ceil(rows.length * 0.01));
   const sorted = rows.map(getValue).sort((a, b) => b - a);
   return sorted[Math.min(rows.length - 1, topCount - 1)];

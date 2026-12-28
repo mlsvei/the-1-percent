@@ -17,9 +17,14 @@ export type TierInfo = {
   tier: TierKey | null;
 };
 
-// A player needs at least this many COMPLETE contests entered to qualify for
-// an official rank/tier at all - kept low (the product call was 1) since the
-// point is to reward showing up, not gate most players out.
+// A contest only awards Top 1% / Top 10% Finishes once it has at least this
+// many entries - otherwise first place in a one-person contest would count.
+// Keep in sync with MIN_ENTRIES_FOR_TOP_FINISH in frontend/src/lib/ranking.ts.
+export const MIN_ENTRIES_FOR_TOP_FINISH = 100;
+
+// A player needs at least this many COMPLETE contests that met the entry
+// minimum above to qualify for an official rank/tier at all - kept low (the
+// product call was 1) since the point is to reward showing up.
 export const MIN_QUALIFYING_CONTESTS = 1;
 
 export async function getTopOneLeaderboardRows(): Promise<TopOneLeaderboardRow[]> {
@@ -37,31 +42,34 @@ export async function getTopOneLeaderboardRows(): Promise<TopOneLeaderboardRow[]
               count(*) over (partition by contest_id) as n
        from entry_scores
      ),
+     eligible as (
+       select * from ordered where n >= $1
+     ),
      cutoffs as (
        select contest_id,
               greatest(1, ceil((n * 0.01)::numeric))::int as top_one_count_cutoff,
               greatest(1, ceil((n * 0.10)::numeric))::int as top_ten_count_cutoff
-       from ordered
+       from eligible
        group by contest_id, n
      ),
      cutoff_points as (
        select o.contest_id,
               min(o.score) filter (where o.rn <= c.top_one_count_cutoff) as top_one_cutoff_score,
               min(o.score) filter (where o.rn <= c.top_ten_count_cutoff) as top_ten_cutoff_score
-       from ordered o
+       from eligible o
        join cutoffs c on c.contest_id = o.contest_id
        group by o.contest_id
      ),
      top_one_entries as (
        select o.contest_id, o.user_id
-       from ordered o
+       from eligible o
        join cutoff_points cp on cp.contest_id = o.contest_id
        where o.score >= cp.top_one_cutoff_score
        group by o.contest_id, o.user_id
      ),
      top_ten_entries as (
        select o.contest_id, o.user_id
-       from ordered o
+       from eligible o
        join cutoff_points cp on cp.contest_id = o.contest_id
        where o.score >= cp.top_ten_cutoff_score
        group by o.contest_id, o.user_id
@@ -82,11 +90,9 @@ export async function getTopOneLeaderboardRows(): Promise<TopOneLeaderboardRow[]
        group by e.user_id
      ),
      qualifying as (
-       select e.user_id, count(distinct e.contest_id)::int as qualifying_contests
-       from entries e
-       join contests c on c.id = e.contest_id
-       where c.status = 'COMPLETE'
-       group by e.user_id
+       select user_id, count(distinct contest_id)::int as qualifying_contests
+       from eligible
+       group by user_id
      )
      select u.id as "userId",
             u.display_name as "displayName",
@@ -99,7 +105,8 @@ export async function getTopOneLeaderboardRows(): Promise<TopOneLeaderboardRow[]
      left join counts c on c.user_id = en.user_id
      left join counts_ten ct on ct.user_id = en.user_id
      left join qualifying q on q.user_id = en.user_id
-     order by "topOneCount" desc, "topTenCount" desc, "contestsEntered" asc, "displayName" asc`
+     order by "topOneCount" desc, "topTenCount" desc, "contestsEntered" asc, "displayName" asc`,
+    [MIN_ENTRIES_FOR_TOP_FINISH]
   );
 
   return rows.rows;

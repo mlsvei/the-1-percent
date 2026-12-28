@@ -48,6 +48,7 @@ import {
   rankFromPoints,
   rankForUserByPoints,
   percentileFromRank,
+  MIN_ENTRIES_FOR_TOP_FINISH,
   isTopOnePercentEntry,
   isTopOnePercentStreakEntry,
   isTopOnePercentWinsEntry,
@@ -3552,17 +3553,18 @@ export default function App() {
 
           <h3>The Top 1% Finishes Leaderboard</h3>
           <p>Once a contest wraps up, everyone's final score in it (total points, or best streak for Streak contests) is ranked against the rest of that contest's field. The top 1% of entrants earn a Top 1% Finish; the top 10% earn a Top 10% Finish. Both are tracked across every contest you've ever completed, not just one.</p>
+          <p><strong>{MIN_ENTRIES_FOR_TOP_FINISH}-entry minimum:</strong> a contest only counts toward Top 1% and Top 10% Finishes if at least {MIN_ENTRIES_FOR_TOP_FINISH} people entered it. Smaller contests still have their own leaderboard and winner.</p>
           <p>The "Top 1% Finishes (All Contests)" leaderboard, under Leaderboards, ranks every player by how many Top 1% Finishes they've racked up - ties are broken by Top 10% Finishes, then by who got there in fewer contests entered. It's the one leaderboard that spans your whole history on the site instead of a single contest.</p>
 
           <h3>Badges &amp; Tiers</h3>
-          <p>Complete at least one contest and you're ranked among everyone else who has too, based on your Top 1% Finish count. That rank places you into a tier, shown next to your name on your profile and on the Top 1% Finishes leaderboard:</p>
+          <p>Complete at least one contest with {MIN_ENTRIES_FOR_TOP_FINISH} or more entries and you're ranked among everyone else who has too, based on your Top 1% Finish count. That rank places you into a tier, shown next to your name on your profile and on the Top 1% Finishes leaderboard:</p>
           <ul>
             <li>&#128081; <strong>The 1%</strong> - the top 1% of all ranked players. Literally one of the 1%.</li>
             <li>&#128142; <strong>Diamond</strong> - the next band, up to the top 5%.</li>
             <li>&#129351; <strong>Gold</strong> - up to the top 10%.</li>
             <li>&#129352; <strong>Silver</strong> - up to the top 25%.</li>
             <li>&#129353; <strong>Bronze</strong> - up to the top 50%.</li>
-            <li><strong>Challenger</strong> - everyone else who's completed a contest and is working their way up.</li>
+            <li><strong>Challenger</strong> - everyone else who's ranked and is working their way up.</li>
           </ul>
           <p>Tiers recalculate as more contests finish and more players qualify, so your tier can move as the overall field grows.</p>
         </section>
@@ -4626,7 +4628,7 @@ export default function App() {
                       {selectedUserStats.nationalRank ? (
                         <p className="muted">National Rank #{selectedUserStats.nationalRank} of {selectedUserStats.qualifiedTotal} qualified players</p>
                       ) : (
-                        <p className="muted">Play a completed contest to get officially ranked.</p>
+                        <p className="muted">Complete a contest with {MIN_ENTRIES_FOR_TOP_FINISH}+ entries to get officially ranked.</p>
                       )}
                       {selectedUserStats.userId === userId ? (
                         <button
@@ -4760,6 +4762,9 @@ export default function App() {
               {selectedLeaderboardContestId === LEADERBOARD_TOP_ONE_OPTION ? (
                 <article className="card">
                   <h3>Top 1% Finishes (All Contests)</h3>
+                  <p className="muted topOneMinimumNote">
+                    <span aria-hidden="true">&#9432;</span> Only finished contests with {MIN_ENTRIES_FOR_TOP_FINISH} or more entries count toward Top 1% and Top 10% Finishes.
+                  </p>
                   {isTopOneAggregateLoading ? <p className="muted">Loading Top 1% leaderboard...</p> : null}
                   {!isTopOneAggregateLoading && topOneAggregateRows.length > 0 ? (() => {
                     const sortKey = topOneLeaderboardSort.key;

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
 import { ensureUserShareColumns } from '../services/user-share.js';
-import { getTopOneLeaderboardRows, computeTiers } from '../services/top-one-leaderboard.js';
+import { getTopOneLeaderboardRows, computeTiers, MIN_ENTRIES_FOR_TOP_FINISH } from '../services/top-one-leaderboard.js';
 import type { AuthenticatedRequest } from '../types.js';
 
 export const usersRouter = Router();
@@ -22,6 +22,7 @@ type ContestEntryRow = {
   startsAt: string;
   userId: string;
   totalPoints: number;
+  finishScore: number;
   submittedAt: string | null;
 };
 
@@ -57,16 +58,11 @@ function percentileFromRank(totalEntries: number, rank: number): number {
   return Math.max(0, Math.min(100, percentile));
 }
 
-function topOneCutoffPoints(rows: Array<{ totalPoints: number }>): number {
-  if (rows.length === 0) return Number.POSITIVE_INFINITY;
-  const topCount = Math.max(1, Math.ceil(rows.length * 0.01));
-  return rows[Math.min(rows.length - 1, topCount - 1)].totalPoints;
-}
-
-function topTenCutoffPoints(rows: Array<{ totalPoints: number }>): number {
-  if (rows.length === 0) return Number.POSITIVE_INFINITY;
-  const topCount = Math.max(1, Math.ceil(rows.length * 0.1));
-  return rows[Math.min(rows.length - 1, topCount - 1)].totalPoints;
+// Lowest finishScore that still lands in the top `fraction` of a contest.
+function finishCutoff(rows: ContestEntryRow[], fraction: number): number {
+  if (rows.length < MIN_ENTRIES_FOR_TOP_FINISH) return Number.POSITIVE_INFINITY;
+  const scores = rows.map((row) => Number(row.finishScore)).sort((a, b) => b - a);
+  return scores[Math.max(1, Math.ceil(scores.length * fraction)) - 1];
 }
 
 usersRouter.post('/users', async (req, res) => {
@@ -126,6 +122,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
             c.starts_at as "startsAt",
             e.user_id as "userId",
             e.total_points as "totalPoints",
+            case when c.type = 'STREAK' then e.best_streak else e.total_points end as "finishScore",
             e.submitted_at as "submittedAt"
      from entries e
      join contests c on c.id = e.contest_id
@@ -150,8 +147,10 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
       return aSubmitted - bSubmitted;
     });
 
-    const topOneCutoff = topOneCutoffPoints(rows);
-    const topTenCutoff = topTenCutoffPoints(rows);
+    // Same rule as the Top 1% Finishes leaderboard: finished contests only.
+    const isComplete = rows[0].contestStatus === 'COMPLETE';
+    const topOneCutoff = finishCutoff(rows, 0.01);
+    const topTenCutoff = finishCutoff(rows, 0.1);
     const totalEntries = rows.length;
 
     for (let i = 0; i < rows.length; i += 1) {
@@ -173,8 +172,8 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
         totalEntries,
         percentile,
         isWin: rank === 1,
-        isTopOne: row.totalPoints >= topOneCutoff,
-        isTopTen: row.totalPoints >= topTenCutoff
+        isTopOne: isComplete && Number(row.finishScore) >= topOneCutoff,
+        isTopTen: isComplete && Number(row.finishScore) >= topTenCutoff
       });
     }
   }
@@ -272,7 +271,9 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
   const topOneRows = await getTopOneLeaderboardRows();
   const tiers = computeTiers(topOneRows);
   const tierInfo = tiers.get(targetUser.id) ?? { nationalRank: null, qualifiedTotal: 0, tier: null };
-  const qualifyingContests = targetResults.filter((result) => result.contestStatus === 'COMPLETE').length;
+  const qualifyingContests = targetResults.filter(
+    (result) => result.contestStatus === 'COMPLETE' && result.totalEntries >= MIN_ENTRIES_FOR_TOP_FINISH
+  ).length;
 
   res.json({
     userId: targetUser.id,

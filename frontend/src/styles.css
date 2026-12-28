@@ -1722,6 +1722,11 @@ td {
 }
 
 
+.topOneMinimumNote {
+  margin: 4px 0 14px;
+  font-size: 0.85rem;
+}
+
 .topOneGlobalHeader {
   display: grid;
   grid-template-columns: 80px 1fr 100px 100px 110px;
