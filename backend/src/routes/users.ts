@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
+import { config } from '../config.js';
 import { query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
+import { deleteAccount, previewAccountDeletion } from '../services/account-deletion.js';
+import { verifyPassword } from '../services/auth.js';
 import { ensureUserShareColumns } from '../services/user-share.js';
 import { getTopOneLeaderboardRows, computeTiers, MIN_ENTRIES_FOR_TOP_FINISH } from '../services/top-one-leaderboard.js';
 import type { AuthenticatedRequest } from '../types.js';
@@ -99,6 +102,53 @@ usersRouter.patch('/users/me/display-name', requireUser, async (req: Authenticat
 
   await query('update users set display_name = $2 where id = $1', [req.userId, parsed.data.displayName]);
   res.json({ id: req.userId, displayName: parsed.data.displayName });
+});
+
+// The site is run from the creator account, so it can't delete itself.
+function isCreatorEmail(email: string): boolean {
+  return config.creatorEmails.includes(email.toLowerCase());
+}
+
+usersRouter.get('/users/me/deletion-preview', requireUser, async (req: AuthenticatedRequest, res) => {
+  res.json(await previewAccountDeletion(req.userId as string));
+});
+
+// Wrong password is a 403, not a 401: the app treats 401 as an expired session
+// and would sign the person out.
+usersRouter.post('/users/me/delete', requireUser, async (req: AuthenticatedRequest, res) => {
+  const parsed = z.object({ password: z.string().min(1) }).safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Enter your password.' });
+    return;
+  }
+
+  try {
+    const result = await query<{ email: string; passwordHash: string | null }>(
+      `select u.email, c.password_hash as "passwordHash"
+       from users u left join user_credentials c on c.user_id = u.id
+       where u.id = $1`,
+      [req.userId]
+    );
+    const user = result.rows[0];
+    if (!user) {
+      res.status(401).json({ error: 'This account no longer exists.' });
+      return;
+    }
+    if (isCreatorEmail(user.email)) {
+      res.status(403).json({ error: "The contest creator's account can't be deleted here." });
+      return;
+    }
+    if (!user.passwordHash || !verifyPassword(parsed.data.password, user.passwordHash)) {
+      res.status(403).json({ error: "That password isn't right. Please try again." });
+      return;
+    }
+
+    await deleteAccount(req.userId as string);
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('[users] Failed deleting account:', error);
+    res.status(500).json({ error: "We couldn't delete your account. Nothing was changed, so please try again." });
+  }
 });
 
 usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedRequest, res) => {

@@ -20,7 +20,8 @@ import {
   ParticipantEntryStreakPick,
   StreakPick,
   UserStatsProfile,
-  PlayerCard
+  PlayerCard,
+  AccountDeletionPreview
 } from './api';
 import {
   OlympicBracketTeam,
@@ -518,6 +519,12 @@ export default function App() {
   } | null>(null);
   // Draft for the owner's group settings form; null = closed. Its error is
   // shown in the form because the status bar's message fades away.
+  const [deleteAccountForm, setDeleteAccountForm] = useState<{
+    preview: AccountDeletionPreview;
+    password: string;
+    error: string;
+    isDeleting: boolean;
+  } | null>(null);
   const [groupSettings, setGroupSettings] = useState<{
     groupId: string;
     name: string;
@@ -2763,6 +2770,40 @@ export default function App() {
     }
   }
 
+  async function onOpenDeleteAccount() {
+    setError('');
+    try {
+      const preview = await api.accountDeletionPreview(authToken);
+      setDeleteAccountForm({ preview, password: '', error: '', isDeleting: false });
+    } catch (err) {
+      handleAppError(err);
+    }
+  }
+
+  async function onDeleteAccount(e: FormEvent) {
+    e.preventDefault();
+    if (!deleteAccountForm || deleteAccountForm.isDeleting) return;
+    if (!deleteAccountForm.password) {
+      setDeleteAccountForm({ ...deleteAccountForm, error: 'Enter your password.' });
+      return;
+    }
+
+    setDeleteAccountForm({ ...deleteAccountForm, error: '', isDeleting: true });
+    try {
+      await api.deleteAccount(authToken, deleteAccountForm.password);
+      setDeleteAccountForm(null);
+      performLogout('Your account has been deleted.');
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        setDeleteAccountForm(null);
+        handleAppError(err);
+        return;
+      }
+      const message = err instanceof Error ? err.message : 'Something went wrong. Please try again.';
+      setDeleteAccountForm((form) => (form ? { ...form, error: message, isDeleting: false } : form));
+    }
+  }
+
   async function onSaveDisplayName(e: FormEvent) {
     e.preventDefault();
 
@@ -3552,6 +3593,49 @@ export default function App() {
         );
       })() : null}
 
+      {deleteAccountForm ? (
+        <div className="modalOverlay" role="dialog" aria-modal="true" aria-labelledby="delete-account-title">
+          <section className="card lift modalCard">
+            <h2 id="delete-account-title">Delete your account?</h2>
+            <p>This permanently deletes your account, entries, picks and stats. <strong>This can't be undone.</strong></p>
+            {deleteAccountForm.preview.groupsToTransfer.length > 0 ? (
+              <>
+                <p>Groups you own will get a new owner:</p>
+                <ul>
+                  {deleteAccountForm.preview.groupsToTransfer.map((g, i) => (
+                    <li key={i}><strong>{g.name}</strong> goes to {g.newOwnerName}</li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {deleteAccountForm.preview.groupsToDelete.length > 0 ? (
+              <>
+                <p>These groups have nobody else in them, so they'll be deleted:</p>
+                <ul>
+                  {deleteAccountForm.preview.groupsToDelete.map((name, i) => <li key={i}><strong>{name}</strong></li>)}
+                </ul>
+              </>
+            ) : null}
+            <form className="stack" onSubmit={onDeleteAccount}>
+              <label htmlFor="delete-account-password">Enter your password to confirm</label>
+              <input
+                id="delete-account-password"
+                type="password"
+                autoComplete="current-password"
+                value={deleteAccountForm.password}
+                onChange={(e) => setDeleteAccountForm({ ...deleteAccountForm, password: e.target.value, error: '' })}
+                disabled={deleteAccountForm.isDeleting}
+              />
+              {deleteAccountForm.error ? <p className="deleteAccountError" role="alert">{deleteAccountForm.error}</p> : null}
+              <button type="button" className="secondary" onClick={() => setDeleteAccountForm(null)} disabled={deleteAccountForm.isDeleting}>Cancel</button>
+              <button type="submit" className="dangerBtn" disabled={deleteAccountForm.isDeleting}>
+                {deleteAccountForm.isDeleting ? 'Deleting...' : 'Delete My Account'}
+              </button>
+            </form>
+          </section>
+        </div>
+      ) : null}
+
       {activeTopPage === 'how-to-play' ? (
         <section className="card lift" id="how-to-play-page">
           <h2>How to Play</h2>
@@ -3616,7 +3700,7 @@ export default function App() {
       {activeTopPage === 'terms' ? (
         <section className="card lift legalPage" id="terms-page">
           <h2>Terms of Service</h2>
-          <p className="muted">Last updated December 26, 2026</p>
+          <p className="muted">Last updated December 28, 2026</p>
           <p>These terms are an agreement between you and The 1% ("we" or "us"), and they cover your use of the1percentpicks.com and app.the1percentpicks.com. By creating an account or using the site, you agree to them. If you don't agree, please don't use the site.</p>
 
           <h3>Who can play</h3>
@@ -3659,7 +3743,7 @@ export default function App() {
           <p>The 1% is independent. We aren't affiliated with, sponsored by or endorsed by any league, team, school or player. Team names and logos belong to their owners and are used only to identify the games.</p>
 
           <h3>Suspending or closing accounts</h3>
-          <p>You can stop using the site at any time, and you can ask us to delete your account by emailing us. We may remove entries, or suspend or close an account, if we reasonably believe these terms have been broken or if we need to protect the site or other players.</p>
+          <p>You can stop using the site at any time, and you can delete your account from your Profile page. If you can't sign in, email us and we'll delete it for you. Deleting an account is permanent. If you own a group, it passes to the member who has been in it the longest, or is deleted if nobody else is in it. We may remove entries, or suspend or close an account, if we reasonably believe these terms have been broken or if we need to protect the site or other players.</p>
 
           <h3>No guarantees</h3>
           <p>The site is provided "as is" and "as available". To the extent the law allows, we make no warranties of any kind, express or implied, including that the site will always be available, accurate or free of errors, or that saved picks and results will never be lost.</p>
@@ -3681,7 +3765,7 @@ export default function App() {
       {activeTopPage === 'privacy' ? (
         <section className="card lift legalPage" id="privacy-page">
           <h2>Privacy Policy</h2>
-          <p className="muted">Last updated December 26, 2026</p>
+          <p className="muted">Last updated December 28, 2026</p>
           <p>This policy explains what information The 1% ("we" or "us") collects when you use the1percentpicks.com and app.the1percentpicks.com, how we use it, and the choices you have.</p>
 
           <h3>Information we collect</h3>
@@ -3728,10 +3812,10 @@ export default function App() {
           <p>We don't track you across other websites, so the site works the same way if your browser sends a "Do Not Track" signal. The outside companies listed above may receive technical information under their own policies.</p>
 
           <h3>How long we keep it</h3>
-          <p>We keep your information while your account is open. If you ask us to delete your account, we'll delete your account details and picks within 30 days, unless we need to keep something for legal or security reasons. Copies in backups may take longer to clear.</p>
+          <p>We keep your information while your account is open. When you delete your account from your Profile page, your account details, entries, picks and stats are removed from the site right away. If you email us to delete it instead, we'll do it within 30 days. We may keep something longer if we need it for legal or security reasons. Copies in backups may take longer to clear.</p>
 
           <h3>Your choices</h3>
-          <p>You can email us to ask for a copy of your information, correct it, or delete your account. Please write from the email address on your account so we can confirm it's you. We offer this to everyone, wherever you live, and we won't treat you differently for asking.</p>
+          <p>You can delete your account at any time from your Profile page. You can also email us to ask for a copy of your information, correct it, or delete your account. Please write from the email address on your account so we can confirm it's you. We offer this to everyone, wherever you live, and we won't treat you differently for asking.</p>
 
           <h3>Security</h3>
           <p>We use reasonable measures to protect your information, including encrypted connections and hashed passwords. No website is completely secure, so please use a password you don't use anywhere else.</p>
@@ -3825,6 +3909,9 @@ export default function App() {
                 <button type="button" className="secondary" onClick={() => refreshAll()}>Refresh Data</button>
                 <button type="button" className="secondary" onClick={logout}>Logout</button>
               </div>
+              {isContestCreator ? null : (
+                <button type="button" className="deleteAccountLink" onClick={() => void onOpenDeleteAccount()}>Delete my account</button>
+              )}
             </section>
           ) : null}
 

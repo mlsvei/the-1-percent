@@ -3151,6 +3151,31 @@ td {
   flex-wrap: wrap;
 }
 
+.deleteAccountLink {
+  background: none;
+  border: none;
+  margin-top: 28px;
+  padding: 8px 0;
+  color: var(--bad);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.deleteAccountLink:hover {
+  background: none;
+}
+
+.deleteAccountError {
+  margin: 0;
+  color: var(--bad);
+}
+
+button.dangerBtn {
+  background: var(--bad);
+  color: var(--brand-black);
+}
+
 .displayNameRow {
   align-items: center;
 }

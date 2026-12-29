@@ -54,6 +54,11 @@ async function request<T>(path: string, options: RequestInit = {}, authToken?: s
   return body as T;
 }
 
+export type AccountDeletionPreview = {
+  groupsToTransfer: { name: string; newOwnerName: string }[];
+  groupsToDelete: string[];
+};
+
 export type Contest = {
   id: string;
   name: string;
@@ -525,6 +530,14 @@ export const api = {
       { method: 'PATCH', body: JSON.stringify({ displayName }) },
       authToken
     );
+  },
+
+  async accountDeletionPreview(authToken: string) {
+    return request<AccountDeletionPreview>('/users/me/deletion-preview', {}, authToken);
+  },
+
+  async deleteAccount(authToken: string, password: string) {
+    return request<{ ok: boolean }>('/users/me/delete', { method: 'POST', body: JSON.stringify({ password }) }, authToken);
   },
 
   async updateContestShare(authToken: string, contestId: string, updates: { slug?: string; description?: string | null }) {

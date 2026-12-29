@@ -182,8 +182,9 @@ authRouter.get('/auth/me', requireUser, async (req: AuthenticatedRequest, res) =
     [req.userId]
   );
 
+  // 401 so a device still signed in to a deleted account gets signed out.
   if (!result.rows[0]) {
-    res.status(404).json({ error: 'User not found' });
+    res.status(401).json({ error: 'User not found' });
     return;
   }
 
