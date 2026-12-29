@@ -73,7 +73,7 @@ export type Contest = {
     pickem?: { useConfidence?: boolean };
     tiebreaker?: { prompt?: string };
     tiebreakers?: Record<string, string>;
-    nfl?: { fromDate?: string; toDate?: string };
+    nfl?: { fromDate?: string; toDate?: string; phase?: 'REGULAR' | 'POSTSEASON' };
     streakWindowStart?: string;
     streakWindowEnd?: string;
   } | null;
@@ -561,7 +561,7 @@ export const api = {
       status?: 'DRAFT' | 'OPEN';
     }
   ) {
-    return request<{ id: string; status: string }>('/contests', { method: 'POST', body: JSON.stringify(payload) }, userId);
+    return request<{ id: string; status: string; gamesLoaded?: number }>('/contests', { method: 'POST', body: JSON.stringify(payload) }, userId);
   },
   async cloneContest(
     userId: string,

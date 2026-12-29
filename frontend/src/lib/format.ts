@@ -149,3 +149,19 @@ export function contestMatchesSportFilter(contest: Pick<Contest, 'type' | 'name'
 
   return true;
 }
+
+// Playoff rounds are stored as weeks 19-22 (see backend/src/integrations/espn.ts).
+const NFL_PLAYOFF_ROUND_LABELS: Record<number, string> = {
+  19: 'Wild Card',
+  20: 'Divisional',
+  21: 'Conference Championships',
+  22: 'Super Bowl'
+};
+
+export function nflWeekLabel(week: number): string {
+  return NFL_PLAYOFF_ROUND_LABELS[week] ?? `Week ${week}`;
+}
+
+export function isNflPlayoffContest(contest: Contest): boolean {
+  return contest.type === 'PICKEM_NFL' && contest.scoringConfig?.nfl?.phase === 'POSTSEASON';
+}

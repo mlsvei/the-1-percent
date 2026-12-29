@@ -1,27 +1,29 @@
 import { randomUUID } from 'node:crypto';
 import { pool, query } from '../db.js';
+import { isNflPlayoffContest } from './contest-status.js';
 import { ensureStreakSchema, generateAutoPropsForContest } from './streak.js';
 import {
   fetchCbbGamesByDate,
   fetchCfbGamesByDate,
   fetchMlbGamesByDate,
   fetchNbaGamesByDate,
-  fetchNflCurrentWeekFromEspn,
-  fetchNflSchedules,
+  fetchNflGamesByDate,
   fetchNflWeekFromEspn,
   fetchNhlGamesByDate,
   fetchSoccerGamesByDate,
   fetchWnbaGamesByDate,
+  getEspnFailureCount,
+  NFL_REGULAR_SEASON_WEEKS,
+  NFL_SUPER_BOWL_WEEK,
   normalizeCbbGame,
   normalizeCfbGame,
   normalizeMlbGame,
   normalizeNbaGame,
-  normalizeNflSchedule,
   normalizeNhlGame,
   normalizeSoccerGame,
   normalizeWnbaGame,
   type NormalizedGame
-} from '../integrations/sportsdataio.js';
+} from '../integrations/espn.js';
 
 type ContestRow = {
   id: string;
@@ -362,9 +364,8 @@ function isWithinStreakTimeWindow(iso: string): boolean {
 // prohibitive favorite or a total longshot isn't an interesting pick.
 // Excludes a game once either side's moneyline reaches +500 (a longshot
 // that long) or -500 (a favorite that heavy). Applies in any sport whose
-// odds come from ESPN's scoreboard (NFL/NBA/NCAAM/NCAAF/soccer here - NHL is
-// sourced elsewhere and carries no odds in this pipeline, so it's exempt
-// from this whole check rather than having every game excluded).
+// odds this pipeline reads (NFL/NBA/NCAAM/NCAAF/soccer here - NHL odds aren't
+// read, so it's exempt from this whole check).
 const STREAK_MONEYLINE_LONGSHOT = 500;
 const STREAK_MONEYLINE_HEAVY_FAVORITE = -500;
 
@@ -577,55 +578,44 @@ async function upsertContestGames(contestId: string, games: NormalizedGame[]): P
   }
 }
 
-function readNflDateRange(scoringConfig: Record<string, unknown> | null): { fromDate: string; toDate: string } | null {
-  const raw = (scoringConfig?.nfl as { fromDate?: unknown; toDate?: unknown } | undefined) ?? undefined;
-  if (!raw || typeof raw.fromDate !== 'string' || typeof raw.toDate !== 'string') {
-    return null;
-  }
-  return { fromDate: raw.fromDate, toDate: raw.toDate };
+// An NFL season is named for the year it starts in, so a January or February
+// contest belongs to the previous year's season - worked out from the start
+// date rather than trusting the season typed in when the contest was created.
+function nflSeasonFor(startsAt: string): number {
+  const date = new Date(startsAt);
+  return date.getUTCMonth() < 6 ? date.getUTCFullYear() - 1 : date.getUTCFullYear();
 }
 
-async function fetchNflGamesFromEspn(contestId: string, season: number): Promise<NormalizedGame[] | null> {
+function weekRange(first: number, last: number): number[] {
+  return Array.from({ length: last - first + 1 }, (_, i) => first + i);
+}
+
+// A regular-season contest loads its games once - every week from its start
+// date on - and then just refreshes those weeks. A playoff contest keeps
+// checking every round, since each one's matchups only exist once the round
+// before it is decided.
+async function syncNflContest(contest: ContestRow): Promise<{ syncedGames: number; changedGameIds: string[] }> {
   const weeksResult = await query<{ week: number }>(
     'select distinct week from games where contest_id = $1 and week is not null order by week',
-    [contestId]
+    [contest.id]
   );
-  const weeks = weeksResult.rows.map((row) => row.week);
-  if (weeks.length === 0) return null;
+  const existingWeeks = new Set(weeksResult.rows.map((row) => row.week));
 
-  const games: NormalizedGame[] = [];
-  for (const week of weeks) {
-    const weekGames = await fetchNflWeekFromEspn(season, week);
-    games.push(...weekGames);
-  }
-  return games;
-}
-
-async function syncNflContest(contest: ContestRow): Promise<{ syncedGames: number; changedGameIds: string[] }> {
-  let normalized: NormalizedGame[] | null = null;
-
-  try {
-    normalized = await fetchNflGamesFromEspn(contest.id, contest.season);
-  } catch (error) {
-    console.warn('[game-ingest] ESPN NFL scoreboard fetch failed, falling back to SportsDataIO:', error);
+  let weeks = [...existingWeeks];
+  if (isNflPlayoffContest(contest)) {
+    weeks = weekRange(NFL_REGULAR_SEASON_WEEKS + 1, NFL_SUPER_BOWL_WEEK);
+  } else if (weeks.length === 0) {
+    weeks = weekRange(1, NFL_REGULAR_SEASON_WEEKS);
   }
 
-  if (!normalized || normalized.length === 0) {
-    const schedule = await fetchNflSchedules(contest.season);
-    normalized = schedule.map(normalizeNflSchedule);
+  const season = nflSeasonFor(contest.starts_at);
+  const startsAtMs = new Date(contest.starts_at).getTime();
+  const byWeek = await Promise.all(weeks.map((week) => fetchNflWeekFromEspn(season, week)));
+  const games = byWeek
+    .filter((weekGames, i) => existingWeeks.has(weeks[i]) || weekGames.some((game) => new Date(game.startTime).getTime() >= startsAtMs))
+    .flat();
 
-    const range = readNflDateRange(contest.scoring_config);
-    if (range) {
-      const fromMs = new Date(`${range.fromDate}T00:00:00.000Z`).getTime();
-      const toMs = new Date(`${range.toDate}T23:59:59.999Z`).getTime();
-      normalized = normalized.filter((game) => {
-        const startMs = new Date(game.startTime).getTime();
-        return startMs >= fromMs && startMs <= toMs;
-      });
-    }
-  }
-
-  return upsertContestGames(contest.id, normalized);
+  return upsertContestGames(contest.id, games);
 }
 
 async function syncNbaContest(contest: ContestRow): Promise<{ syncedGames: number; changedGameIds: string[] }> {
@@ -732,19 +722,9 @@ function streakSlateCutoff(dateKey: string): Date {
 // 30 days back, that still has an ungraded game so its live status keeps
 // getting refreshed until it actually finishes.
 //
-// 30 days (not the original 3) because NHL specifically can take longer than
-// that to self-correct: SportsDataIO's by-date feed starts 403ing a game's
-// date once it's old enough (seen around a week out), and until that
-// happens, fetchNhlGamesByDate's merge path keeps trusting SportsDataIO's
-// own score over the free official feed's - even when SportsDataIO's score
-// is a stale mid-game snapshot (e.g. tied at the end of regulation, caught
-// right as the game went to overtime/shootout) and the official feed
-// already has the real final. A game whose winner comes out null from that
-// stale tie needs to keep being retried well past 3 days, until SportsDataIO
-// drops the date entirely and the sync falls all the way back to the
-// official-only path, which has the correct score. This query is already
-// scoped to contest_id + winner is null, so widening the window doesn't
-// make it unbounded - it still stops growing the moment each date resolves.
+// 30 days so a long feed outage or a late result correction still gets picked
+// up. This query is already scoped to contest_id + winner is null, so the
+// window isn't unbounded - it stops growing the moment each date resolves.
 async function getRecentUngradedStreakDates(contestId: string, todayKey: string): Promise<string[]> {
   const result = await query<{ day: string }>(
     `select distinct to_char(start_time at time zone 'America/New_York', 'YYYY-MM-DD') as day
@@ -762,15 +742,8 @@ async function getRecentUngradedStreakDates(contestId: string, todayKey: string)
 // of it, can report either team as home/away from one call to the next), but
 // its external id never changes, so matching on that avoids spuriously
 // treating an already-known game as new just because the two sides swapped.
-// A provider id isn't fully stable either, though: a game first ingested
-// while SportsDataIO was reachable keeps SportsDataIO's numeric id in the
-// row, but if SportsDataIO later becomes unavailable for that date (hits its
-// quota, or the date ages past what it'll serve) every later refresh falls
-// back to the free official NHL feed, which mints its own team-date id
-// instead - permanently failing the id check below and silently dropping
-// the game from every future refresh even though it's clearly the same
-// matchup. A team-pair+day key (order-independent, so a home/away swap
-// doesn't matter either) survives both failure modes and is checked
+// Older rows can carry an id from a previous score provider, so a team-pair+day
+// key (order-independent, so a home/away swap doesn't matter either) is checked
 // alongside the id, not instead of it.
 async function getExistingStreakGameIds(contestId: string): Promise<{ ids: Set<string>; matchupKeys: Set<string> }> {
   const existing = await query<{ providerGameId: string; homeTeam: string; awayTeam: string; startTime: string }>(
@@ -887,8 +860,15 @@ async function syncStreakContest(contest: ContestRow): Promise<{ syncedGames: nu
   const staleDates = await getRecentUngradedStreakDates(contest.id, rawDates[0]);
   const fetchDates = Array.from(new Set([...dates, ...staleDates]));
   const all: NormalizedGame[] = [];
+  const espnFailuresBefore = getEspnFailureCount();
 
   for (const date of fetchDates) {
+    try {
+      all.push(...(await fetchNflGamesByDate(date)));
+    } catch (error) {
+      console.warn(`[game-ingest] Streak NFL fetch failed for ${date}:`, error);
+    }
+
     try {
       const games = await fetchNbaGamesByDate(date);
       for (const game of games) all.push(normalizeNbaGame(game));
@@ -939,16 +919,7 @@ async function syncStreakContest(contest: ContestRow): Promise<{ syncedGames: nu
     }
   }
 
-  try {
-    const nflGames = await fetchNflCurrentWeekFromEspn(contest.season);
-    for (const game of nflGames) {
-      if (fetchDates.includes(easternDateFromIso(game.startTime))) {
-        all.push(game);
-      }
-    }
-  } catch (error) {
-    console.warn('[game-ingest] Streak NFL fetch failed:', error);
-  }
+  const espnHadFailures = getEspnFailureCount() !== espnFailuresBefore;
 
   // Early-season multi-team events (holiday tournaments, etc.) show their later
   // rounds as "TBD @ TBD" on ESPN's scoreboard until an earlier round decides
@@ -1024,7 +995,9 @@ async function syncStreakContest(contest: ContestRow): Promise<{ syncedGames: nu
     }
   }
 
-  const nonFinalizedDates = new Set(dates.filter((date) => !finalizedDates.has(date)));
+  // With ESPN as the only source, a failed request looks like a day with no
+  // games - don't take that as a reason to remove games from the board.
+  const nonFinalizedDates = new Set(espnHadFailures ? [] : dates.filter((date) => !finalizedDates.has(date)));
   try {
     const selectedKeys = new Set(limited.map((game) => `${game.homeTeam}|${game.awayTeam}|${easternDateFromIso(game.startTime)}`));
     await pruneUnselectedStreakGames(contest.id, selectedKeys, nonFinalizedDates);

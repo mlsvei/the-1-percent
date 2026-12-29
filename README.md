@@ -34,7 +34,7 @@ The backend initializes its in-memory database on startup, and data resets
 when it restarts. Run `npm run db:bootstrap` only when setting up a separate
 PostgreSQL database with its own `DATABASE_URL`.
 
-## SportsDataIO worker commands
+## Score sync worker commands
 - `npm run ingest:sync`
 - `npm run ingest:watch`
 - `npm run grade:run`

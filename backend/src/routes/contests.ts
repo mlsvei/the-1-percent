@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { gradeContest, regradeStreakPicks } from '../services/grading.js';
-import { ensureGamesWeekColumn, ensureGamesFavoriteColumn, ensureGamesResultOverriddenColumn } from '../services/game-ingest.js';
+import { ensureGamesWeekColumn, ensureGamesFavoriteColumn, ensureGamesResultOverriddenColumn, syncContestGames } from '../services/game-ingest.js';
 import { ensureStreakSchema, buildStreakLeaderboardPickStatus, type StreakLeaderboardActivePickRow } from '../services/streak.js';
 import { refreshContestStatuses } from '../services/contest-status.js';
 import { buildUpcomingSpotMatches } from '../services/cbb-spot-matcher.js';
@@ -82,6 +82,19 @@ const upcomingSpotQuerySchema = z.object({
 });
 
 
+// Drafts aren't part of the automatic score sync, so a new NFL contest's games
+// are loaded right away here (and again on publish). Never fails the request:
+// once published, the regular sync picks up anything missed.
+async function loadNflGames(contestId: string): Promise<number> {
+  try {
+    const [result] = await syncContestGames({ contestId });
+    return result?.syncedGames ?? 0;
+  } catch (error) {
+    console.error(`[contests] Failed loading NFL games for ${contestId}:`, error);
+    return 0;
+  }
+}
+
 contestsRouter.post('/contests', requireUser, requireContestCreator, async (req, res) => {
   const parsed = createContestSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -122,7 +135,8 @@ contestsRouter.post('/contests', requireUser, requireContestCreator, async (req,
     );
   }
 
-  res.status(201).json({ id: contestId, status });
+  const gamesLoaded = contest.type === 'PICKEM_NFL' ? await loadNflGames(contestId) : undefined;
+  res.status(201).json({ id: contestId, status, gamesLoaded });
 });
 
 contestsRouter.post('/contests/:contestId/clone', requireUser, requireContestCreator, async (req, res) => {
@@ -402,8 +416,8 @@ contestsRouter.patch('/contests/:contestId/status', requireUser, requireContestC
     return;
   }
 
-  const current = await query<{ id: string; status: 'DRAFT' | 'OPEN' | 'LOCKED' | 'COMPLETE' }>(
-    'select id, status from contests where id = $1',
+  const current = await query<{ id: string; type: string; status: 'DRAFT' | 'OPEN' | 'LOCKED' | 'COMPLETE' }>(
+    'select id, type, status from contests where id = $1',
     [req.params.contestId]
   );
   const row = current.rows[0];
@@ -419,6 +433,9 @@ contestsRouter.patch('/contests/:contestId/status', requireUser, requireContestC
   }
 
   await query('update contests set status = $2 where id = $1', [req.params.contestId, parsed.data.status]);
+  if (row.type === 'PICKEM_NFL' && parsed.data.status === 'OPEN') {
+    await loadNflGames(row.id);
+  }
   res.json({ id: req.params.contestId, status: parsed.data.status });
 });
 

@@ -1,18 +1,7 @@
-import { config } from '../config.js';
-
+// Every sport's schedule, scores and results come from ESPN's public scoreboard
+// (free, no API key). Asking it by calendar date returns whatever is played
+// that day - regular season, play-in, playoffs, bowls, tournaments alike.
 type AnyRecord = Record<string, unknown>;
-
-type NflScheduleItem = {
-  GameID?: number;
-  HomeTeam?: string;
-  AwayTeam?: string;
-  DateTime?: string;
-  Status?: string;
-  HomeScore?: number;
-  AwayScore?: number;
-  WinningTeam?: string;
-  Week?: number;
-} & AnyRecord;
 
 type NbaGameItem = {
   GameID?: number;
@@ -115,14 +104,6 @@ type SoccerGameItem = {
 } & AnyRecord;
 
 type EspnSoccerGameItem = SoccerGameItem;
-
-function withTemplate(template: string, values: Record<string, string>): string {
-  let result = template;
-  for (const [key, value] of Object.entries(values)) {
-    result = result.replaceAll(`{${key}}`, value);
-  }
-  return result;
-}
 
 function asRecord(value: unknown): AnyRecord {
   return typeof value === 'object' && value !== null ? (value as AnyRecord) : {};
@@ -307,17 +288,6 @@ function canonicalizeNhlTeamCode(code: string): string {
   return NHL_TEAM_CODE_ALIASES[upper] ?? upper;
 }
 
-function isLikelyFinalStatus(status: string): boolean {
-  const normalized = status.trim().toLowerCase();
-  return (
-    normalized.includes('final') ||
-    normalized === 'off' ||
-    normalized.startsWith('f/') ||
-    normalized.startsWith('f ') ||
-    normalized.includes('complete')
-  );
-}
-
 const SOCCER_TEAM_ALIASES: Record<string, string> = {
   'Atlético Madrid': 'Atletico Madrid',
   'Bodø/Glimt': 'Bodo/Glimt',
@@ -329,43 +299,32 @@ function canonicalizeSoccerTeamName(name: string): string {
   return SOCCER_TEAM_ALIASES[name] ?? name;
 }
 
-function unwrapArrayPayload<T>(json: unknown): T[] {
-  if (Array.isArray(json)) return json as T[];
+const ESPN_API_BASE = 'https://site.api.espn.com/apis/site/v2/sports';
 
-  const body = asRecord(json);
-  if (Array.isArray(body.response)) return body.response as T[];
-  if (Array.isArray(body.data)) return body.data as T[];
-  if (Array.isArray(body.games)) return body.games as T[];
+let espnFailureCount = 0;
 
-  return [];
+// Several fetchers below turn a failed request into "no games". A caller that
+// would act on games being absent (the Streak slate pruning) compares this
+// before and after to tell an outage from a genuinely empty day.
+export function getEspnFailureCount(): number {
+  return espnFailureCount;
 }
 
-async function getJsonArray<T>(url: string): Promise<T[]> {
-  if (!config.sportsDataIo.apiKey) {
-    throw new Error('SPORTSDATAAPI_KEY (or SPORTSDATAIO_API_KEY) is required for ingest');
-  }
-
-  const response = await fetch(url, {
-    headers: {
-      // SportsDataAPI
-      'x-apisports-key': config.sportsDataIo.apiKey,
-      // SportsDataIO (backward compatible)
-      'Ocp-Apim-Subscription-Key': config.sportsDataIo.apiKey
+async function fetchEspnEvents(pathAndQuery: string): Promise<AnyRecord[]> {
+  try {
+    const response = await fetch(`${ESPN_API_BASE}/${pathAndQuery}`);
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`ESPN request failed (${pathAndQuery}): ${response.status} ${response.statusText} - ${text.slice(0, 300)}`);
     }
-  });
-
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Sports feed request failed: ${response.status} ${response.statusText} - ${text}`);
+    const body = asRecord((await response.json()) as unknown);
+    // A real scoreboard always has an events list, even on a day with no games.
+    if (!Array.isArray(body.events)) throw new Error(`ESPN response had no events list (${pathAndQuery})`);
+    return body.events as AnyRecord[];
+  } catch (error) {
+    espnFailureCount += 1;
+    throw error;
   }
-
-  const body = (await response.json()) as unknown;
-  return unwrapArrayPayload<T>(body);
-}
-
-export async function fetchNflSchedules(season: number): Promise<NflScheduleItem[]> {
-  const url = withTemplate(config.sportsDataIo.nflSchedulesUrlTemplate, { season: String(season) });
-  return getJsonArray<NflScheduleItem>(url);
 }
 
 type EspnCompetitor = {
@@ -378,6 +337,8 @@ type EspnCompetitor = {
 type EspnEvent = {
   id: string;
   date: string;
+  season?: { type?: number };
+  week?: { number?: number };
   status?: { type?: { completed?: boolean; description?: string } };
   competitions?: Array<{ competitors?: EspnCompetitor[]; odds?: unknown[] }>;
 };
@@ -416,56 +377,60 @@ function normalizeEspnNflEvent(event: EspnEvent, week: number): NormalizedGame |
   };
 }
 
-// Free, unofficial, no API key required - used as the primary NFL score source so
-// grading doesn't depend on SportsDataIO's call quota. Falls back to SportsDataIO
-// (see syncNflContest) if ESPN's endpoint is unreachable or changes shape.
-export async function fetchNflWeekFromEspn(season: number, week: number): Promise<NormalizedGame[]> {
-  const url = `https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?year=${season}&seasontype=2&week=${week}`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`ESPN scoreboard request failed: ${response.status} ${response.statusText}`);
-  }
+// ESPN numbers playoff weeks from 1 again. They're stored here continuing on
+// from the 18-week regular season (19 Wild Card, 20 Divisional, 21 Conference
+// Championships, 22 Super Bowl) so they never collide with a regular-season
+// week. Keep in sync with nflWeekLabel in frontend/src/lib/format.ts.
+export const NFL_REGULAR_SEASON_WEEKS = 18;
+export const NFL_SUPER_BOWL_WEEK = 22;
+const ESPN_REGULAR_SEASON = 2;
+const ESPN_POSTSEASON = 3;
+const NFL_TEAM_NAMES = new Set(Object.values(NFL_TEAM_CODE_TO_NAME));
 
-  const body = (await response.json()) as { events?: EspnEvent[] };
-  const events = body.events ?? [];
-
-  return events
-    .map((event) => normalizeEspnNflEvent(event, week))
-    .filter((game): game is NormalizedGame => game !== null);
+// Playoff matchups are "TBD" until the teams are decided, and the Pro Bowl
+// isn't played between real teams - neither is a game to pick.
+function isRealNflMatchup(game: NormalizedGame | null): game is NormalizedGame {
+  return game !== null && NFL_TEAM_NAMES.has(game.homeTeam) && NFL_TEAM_NAMES.has(game.awayTeam);
 }
 
-// Same scoreboard endpoint with no `week` param - ESPN defaults to the current week,
-// which it also reports back in the response body. Used by the Streak for the Peak
-// daily multi-sport ingest, which needs "whatever week it is right now" without
-// already having games seeded to infer it from (unlike fetchNflGamesFromEspn).
-export async function fetchNflCurrentWeekFromEspn(season: number): Promise<NormalizedGame[]> {
-  const url = `https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?year=${season}&seasontype=2`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`ESPN scoreboard request failed: ${response.status} ${response.statusText}`);
-  }
+// ESPN's Super Bowl is postseason week 4 or 5, depending on whether that
+// season gives the Pro Bowl a week of its own.
+function storedNflWeek(seasonType: number | undefined, espnWeek: number): number {
+  return seasonType === ESPN_POSTSEASON ? Math.min(NFL_REGULAR_SEASON_WEEKS + espnWeek, NFL_SUPER_BOWL_WEEK) : espnWeek;
+}
 
-  const body = (await response.json()) as { events?: EspnEvent[]; week?: { number?: number } };
-  const events = body.events ?? [];
-  const week = body.week?.number ?? 0;
+export async function fetchNflWeekFromEspn(season: number, week: number): Promise<NormalizedGame[]> {
+  const isPostseason = week > NFL_REGULAR_SEASON_WEEKS;
+  const seasonType = isPostseason ? ESPN_POSTSEASON : ESPN_REGULAR_SEASON;
+  const espnWeeks = week === NFL_SUPER_BOWL_WEEK ? [4, 5] : [isPostseason ? week - NFL_REGULAR_SEASON_WEEKS : week];
+
+  const games: NormalizedGame[] = [];
+  for (const espnWeek of espnWeeks) {
+    // The season goes in `dates` - ESPN silently ignores a `year` parameter and
+    // answers with the current season instead.
+    const events = (await fetchEspnEvents(
+      `football/nfl/scoreboard?dates=${season}&seasontype=${seasonType}&week=${espnWeek}`
+    )) as unknown as EspnEvent[];
+    games.push(...events.map((event) => normalizeEspnNflEvent(event, week)).filter(isRealNflMatchup));
+  }
+  return games;
+}
+
+// Regular season and playoffs only - skips preseason.
+export async function fetchNflGamesByDate(date: string): Promise<NormalizedGame[]> {
+  const events = (await fetchEspnEvents(
+    `football/nfl/scoreboard?dates=${date.replaceAll('-', '')}`
+  )) as unknown as EspnEvent[];
 
   return events
-    .map((event) => normalizeEspnNflEvent(event, week))
-    .filter((game): game is NormalizedGame => game !== null);
+    .filter((event) => event.season?.type === ESPN_REGULAR_SEASON || event.season?.type === ESPN_POSTSEASON)
+    .map((event) => normalizeEspnNflEvent(event, storedNflWeek(event.season?.type, event.week?.number ?? 0)))
+    .filter(isRealNflMatchup);
 }
 
 async function fetchEspnNbaGamesByDate(date: string): Promise<NbaGameItem[]> {
   const yyyymmdd = date.replaceAll('-', '');
-  const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${yyyymmdd}`;
-
-  const response = await fetch(url);
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`ESPN NBA request failed: ${response.status} ${response.statusText} - ${text}`);
-  }
-
-  const body = asRecord((await response.json()) as unknown);
-  const events = Array.isArray(body.events) ? (body.events as AnyRecord[]) : [];
+  const events = await fetchEspnEvents(`basketball/nba/scoreboard?dates=${yyyymmdd}`);
 
   return events.map((event) => {
     const competition = Array.isArray(event.competitions) ? asRecord(event.competitions[0]) : {};
@@ -506,16 +471,7 @@ async function fetchEspnNbaGamesByDate(date: string): Promise<NbaGameItem[]> {
 
 async function fetchEspnWnbaGamesByDate(date: string): Promise<WnbaGameItem[]> {
   const yyyymmdd = date.replaceAll('-', '');
-  const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard?dates=${yyyymmdd}`;
-
-  const response = await fetch(url);
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`ESPN WNBA request failed: ${response.status} ${response.statusText} - ${text}`);
-  }
-
-  const body = asRecord((await response.json()) as unknown);
-  const events = Array.isArray(body.events) ? (body.events as AnyRecord[]) : [];
+  const events = await fetchEspnEvents(`basketball/wnba/scoreboard?dates=${yyyymmdd}`);
 
   return events.map((event) => {
     const competition = Array.isArray(event.competitions) ? asRecord(event.competitions[0]) : {};
@@ -566,16 +522,7 @@ export async function fetchWnbaGamesByDate(date: string): Promise<WnbaGameItem[]
 
 async function fetchEspnMlbGamesByDate(date: string): Promise<MlbGameItem[]> {
   const yyyymmdd = date.replaceAll('-', '');
-  const url = `https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard?dates=${yyyymmdd}`;
-
-  const response = await fetch(url);
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`ESPN MLB request failed: ${response.status} ${response.statusText} - ${text}`);
-  }
-
-  const body = asRecord((await response.json()) as unknown);
-  const events = Array.isArray(body.events) ? (body.events as AnyRecord[]) : [];
+  const events = await fetchEspnEvents(`baseball/mlb/scoreboard?dates=${yyyymmdd}`);
 
   return events.map((event) => {
     const competition = Array.isArray(event.competitions) ? asRecord(event.competitions[0]) : {};
@@ -629,16 +576,7 @@ async function fetchEspnCbbGamesByDate(date: string): Promise<CbbGameItem[]> {
   // groups=50 asks ESPN for all Division I games, not just the small "featured" slate
   // its scoreboard shows by default - needed since conference tournaments span far
   // more schools than the handful ESPN highlights.
-  const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=${yyyymmdd}&groups=50&limit=400`;
-
-  const response = await fetch(url);
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`ESPN CBB request failed: ${response.status} ${response.statusText} - ${text}`);
-  }
-
-  const body = asRecord((await response.json()) as unknown);
-  const events = Array.isArray(body.events) ? (body.events as AnyRecord[]) : [];
+  const events = await fetchEspnEvents(`basketball/mens-college-basketball/scoreboard?dates=${yyyymmdd}&groups=50&limit=400`);
 
   return events.map((event) => {
     const competition = Array.isArray(event.competitions) ? asRecord(event.competitions[0]) : {};
@@ -682,16 +620,7 @@ async function fetchEspnCfbGamesByDate(date: string): Promise<CfbGameItem[]> {
   const yyyymmdd = date.replaceAll('-', '');
   // groups=80 asks ESPN for all FBS games, not just the small "featured" slate
   // its scoreboard shows by default.
-  const url = `https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=${yyyymmdd}&groups=80&limit=400`;
-
-  const response = await fetch(url);
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`ESPN CFB request failed: ${response.status} ${response.statusText} - ${text}`);
-  }
-
-  const body = asRecord((await response.json()) as unknown);
-  const events = Array.isArray(body.events) ? (body.events as AnyRecord[]) : [];
+  const events = await fetchEspnEvents(`football/college-football/scoreboard?dates=${yyyymmdd}&groups=80&limit=400`);
 
   return events.map((event) => {
     const competition = Array.isArray(event.competitions) ? asRecord(event.competitions[0]) : {};
@@ -742,43 +671,20 @@ export async function fetchCfbGamesByDate(date: string): Promise<CfbGameItem[]> 
 
 export async function fetchNbaGamesByDate(date: string): Promise<NbaGameItem[]> {
   try {
-    const espn = await fetchEspnNbaGamesByDate(date);
-    if (espn.length > 0) return espn;
+    return await fetchEspnNbaGamesByDate(date);
   } catch (error) {
-    console.warn('[espn] NBA feed failed, trying SportsData fallback:', error);
+    console.warn('[espn] NBA feed failed:', error);
+    return [];
   }
-
-  if (config.sportsDataIo.apiKey) {
-    try {
-      const url = withTemplate(config.sportsDataIo.nbaGamesByDateUrlTemplate, { date });
-      return await getJsonArray<NbaGameItem>(url);
-    } catch (error) {
-      console.warn('[sportsdataio] NBA feed failed:', error);
-    }
-  }
-
-  return [];
 }
 
 export async function fetchCbbGamesByDate(date: string): Promise<CbbGameItem[]> {
-  // ESPN is more reliable for public CBB scoreboard data in this environment.
   try {
-    const espn = await fetchEspnCbbGamesByDate(date);
-    if (espn.length > 0) return espn;
+    return await fetchEspnCbbGamesByDate(date);
   } catch (error) {
-    console.warn('[espn] CBB feed failed, trying SportsData fallback:', error);
+    console.warn('[espn] CBB feed failed:', error);
+    return [];
   }
-
-  if (config.sportsDataIo.apiKey) {
-    try {
-      const url = withTemplate(config.sportsDataIo.cbbGamesByDateUrlTemplate, { date });
-      return await getJsonArray<CbbGameItem>(url);
-    } catch (error) {
-      console.warn('[sportsdataio] CBB feed failed:', error);
-    }
-  }
-
-  return [];
 }
 
 // Leagues pulled into the shared soccer pool. All follow the same ESPN
@@ -855,16 +761,7 @@ function extractSoccerFavorite(competition: AnyRecord, homeName: string, awayNam
 
 async function fetchEspnSoccerGamesByDate(date: string, leaguePath: string): Promise<EspnSoccerGameItem[]> {
   const yyyymmdd = date.replaceAll('-', '');
-  const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${leaguePath}/scoreboard?dates=${yyyymmdd}`;
-
-  const response = await fetch(url);
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`ESPN soccer request failed: ${response.status} ${response.statusText} - ${text}`);
-  }
-
-  const body = asRecord((await response.json()) as unknown);
-  const events = Array.isArray(body.events) ? (body.events as AnyRecord[]) : [];
+  const events = await fetchEspnEvents(`soccer/${leaguePath}/scoreboard?dates=${yyyymmdd}`);
 
   return events.map((event) => {
     const competition = Array.isArray(event.competitions) ? asRecord(event.competitions[0]) : {};
@@ -919,209 +816,52 @@ export async function fetchSoccerGamesByDate(date: string): Promise<SoccerGameIt
       console.warn(`[espn] soccer feed failed for ${leaguePath}:`, error);
     }
   }
-  if (espnGames.length > 0) return espnGames;
-
-  if (config.sportsDataIo.apiKey) {
-    try {
-      // Use CompetitionDetails/UCL because this key has access to that endpoint.
-      const url = 'https://api.sportsdata.io/v4/soccer/scores/json/CompetitionDetails/UCL';
-      const response = await fetch(url, {
-        headers: {
-          'x-apisports-key': config.sportsDataIo.apiKey,
-          'Ocp-Apim-Subscription-Key': config.sportsDataIo.apiKey
-        }
-      });
-
-      if (!response.ok) {
-        const text = await response.text();
-        throw new Error('Sports feed request failed: ' + response.status + ' ' + response.statusText + ' - ' + text);
-      }
-
-      const body = asRecord((await response.json()) as unknown);
-      const games = Array.isArray(body.Games) ? (body.Games as SoccerGameItem[]) : [];
-      const filtered = games.filter((game) => {
-        const rec = asRecord(game);
-        const dt = pickString(rec.DateTime, rec.DateTimeUTC);
-        if (!dt) return false;
-        return new Date(dt).toISOString().slice(0, 10) === date;
-      });
-
-      if (filtered.length > 0) return filtered;
-    } catch (error) {
-      console.warn('[sportsdataio] soccer feed failed:', error);
-    }
-  }
-
-  return [];
+  return espnGames;
 }
 
-type NhlOfficialNormalized = {
-  awayTeam: string;
-  homeTeam: string;
-  awayScore: number | null;
-  homeScore: number | null;
-  status: string;
-  winner: string | null;
-  startTimeUtc: string | null;
-};
+async function fetchEspnNhlGamesByDate(date: string): Promise<NhlGameItem[]> {
+  const events = await fetchEspnEvents(`hockey/nhl/scoreboard?dates=${date.replaceAll('-', '')}`);
 
-async function fetchNhlOfficialByDate(date: string): Promise<NhlOfficialNormalized[]> {
-  const url =     'https://api-web.nhle.com/v1/score/' + encodeURIComponent(date);
+  return events.map((event) => {
+    const competition = Array.isArray(event.competitions) ? asRecord(event.competitions[0]) : {};
+    const competitors = Array.isArray(competition.competitors) ? (competition.competitors as AnyRecord[]) : [];
+    const home = asRecord(competitors.find((team) => team.homeAway === 'home'));
+    const away = asRecord(competitors.find((team) => team.homeAway === 'away'));
 
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`NHL official request failed: ${response.status} ${response.statusText}`);
-  }
+    // Stored by this app's own team codes (e.g. "VEG", not ESPN's "VGK"), so
+    // existing rows, saved picks and logos keep matching.
+    const homeTeam = canonicalizeNhlTeamCode(pickString(asRecord(home.team).abbreviation) ?? 'Unknown Home');
+    const awayTeam = canonicalizeNhlTeamCode(pickString(asRecord(away.team).abbreviation) ?? 'Unknown Away');
 
-  const body = asRecord((await response.json()) as unknown);
-  const games = Array.isArray(body.games) ? (body.games as AnyRecord[]) : [];
-
-  return games.map((game) => {
-    const away = asRecord(game.awayTeam);
-    const home = asRecord(game.homeTeam);
-    const awayTeam = canonicalizeNhlTeamCode(String(pickString(away.abbrev, away.abbreviation) ?? ''));
-    const homeTeam = canonicalizeNhlTeamCode(String(pickString(home.abbrev, home.abbreviation) ?? ''));
-
-    const awayScoreRaw = pickNumber(away.score);
-    const homeScoreRaw = pickNumber(home.score);
-    const awayScore = awayScoreRaw ?? null;
-    const homeScore = homeScoreRaw ?? null;
-
-    const gameState = String(pickString(game.gameState, game.gameScheduleState) ?? 'Scheduled');
-    const status = isLikelyFinalStatus(gameState) ? 'Final' : gameState;
-
+    const statusType = asRecord(asRecord(competition.status).type);
+    const hasStarted = statusType.state !== 'pre';
+    const score = (side: AnyRecord) =>
+      hasStarted && pickString(side.score) && Number.isFinite(Number(side.score)) ? Number(side.score) : undefined;
     const winner =
-      typeof awayScore === 'number' && typeof homeScore === 'number'
-        ? awayScore === homeScore
-          ? null
-          : awayScore > homeScore
-            ? awayTeam
-            : homeTeam
-        : null;
+      statusType.completed === true ? (home.winner === true ? homeTeam : away.winner === true ? awayTeam : undefined) : undefined;
 
     return {
-      awayTeam,
-      homeTeam,
-      awayScore,
-      homeScore,
-      status,
-      winner,
-      startTimeUtc: pickString(game.startTimeUTC, game.startTimeUtc) ?? null
-    };
+      // Keyed by team+date rather than ESPN's event id because that's how every
+      // NHL game already in the database is keyed.
+      GameID: `${awayTeam}-${homeTeam}-${date}`,
+      HomeTeam: homeTeam,
+      AwayTeam: awayTeam,
+      DateTimeUTC: pickString(competition.date, event.date),
+      Status: pickString(statusType.detail, statusType.description, statusType.state) ?? 'Scheduled',
+      HomeTeamScore: score(home),
+      AwayTeamScore: score(away),
+      WinningTeam: winner
+    } as NhlGameItem;
   });
 }
 
 export async function fetchNhlGamesByDate(date: string): Promise<NhlGameItem[]> {
-  let official: NhlOfficialNormalized[] = [];
   try {
-    official = await fetchNhlOfficialByDate(date);
+    return await fetchEspnNhlGamesByDate(date);
   } catch (error) {
-    console.warn('[nhl] official feed unavailable:', error);
+    console.warn('[espn] NHL feed failed:', error);
+    return [];
   }
-
-  let primary: NhlGameItem[] = [];
-  if (config.sportsDataIo.apiKey) {
-    try {
-      const url = withTemplate(config.sportsDataIo.nhlGamesByDateUrlTemplate, { date });
-      primary = await getJsonArray<NhlGameItem>(url);
-    } catch (error) {
-      console.warn('[sportsdataio] NHL feed unavailable:', error);
-    }
-  }
-
-  if (primary.length === 0) {
-    // SportsDataIO unavailable (no key, quota, or empty feed) - build entirely from the
-    // free official NHL feed instead of failing the sync.
-    return official.map((game) => ({
-      GameID: `${game.awayTeam}-${game.homeTeam}-${date}`,
-      HomeTeam: game.homeTeam,
-      AwayTeam: game.awayTeam,
-      DateTimeUTC: game.startTimeUtc ?? undefined,
-      Status: game.status,
-      HomeTeamScore: game.homeScore ?? undefined,
-      AwayTeamScore: game.awayScore ?? undefined,
-      WinningTeam: game.winner ?? undefined
-    })) as unknown as NhlGameItem[];
-  }
-
-  const officialByMatch = new Map(official.map((game) => [`${game.awayTeam}@${game.homeTeam}`, game]));
-
-  return primary.map((item) => {
-    const awayTeam = canonicalizeNhlTeamCode(String(item.AwayTeam ?? ''));
-    const homeTeam = canonicalizeNhlTeamCode(String(item.HomeTeam ?? ''));
-    const key = `${awayTeam}@${homeTeam}`;
-    const official = officialByMatch.get(key);
-    // Always key NHL games by team+date rather than SportsDataIO's own
-    // native GameID. SportsDataIO's by-date feed can stop returning a game
-    // entirely once it's old enough (seen for completed games some hours
-    // later), at which point this function falls all the way back to the
-    // official-feed-only branch above, which has always used this same
-    // team+date id. If this merge branch kept SportsDataIO's native id
-    // instead, that fallback would mint a different id for the same real
-    // game, the existing row would never be matched again, and - since a
-    // finalized day's candidate pool only accepts already-known ids - the
-    // correct final score would be computed but silently discarded instead
-    // of ever reaching the stuck row.
-    const canonicalGameId = `${awayTeam || item.AwayTeam}-${homeTeam || item.HomeTeam}-${date}`;
-
-    if (!official) {
-      return {
-        ...item,
-        GameID: canonicalGameId,
-        AwayTeam: awayTeam || item.AwayTeam,
-        HomeTeam: homeTeam || item.HomeTeam
-      };
-    }
-
-    const next: NhlGameItem = {
-      ...item,
-      GameID: canonicalGameId,
-      AwayTeam: awayTeam || item.AwayTeam,
-      HomeTeam: homeTeam || item.HomeTeam
-    };
-
-    // The official feed is authoritative once IT says a game is over: trust
-    // its score/winner/status outright rather than only filling gaps, even
-    // when SportsDataIO's own fields look "meaningful" (non-zero). Seen in
-    // practice for OT/shootout games - SportsDataIO can keep reporting a
-    // stale mid-game snapshot (e.g. tied at the end of regulation, caught
-    // right as the game went to overtime) well after the official feed has
-    // the real final score, and a tied score computes a null winner, which
-    // leaves the pick ungradeable until this is corrected.
-    const officialIsFinal = official.status === 'Final';
-    const primaryIsFinal = isLikelyFinalStatus(String(item.Status ?? ''));
-
-    if (officialIsFinal && !primaryIsFinal) {
-      next.AwayTeamScore = official.awayScore ?? next.AwayTeamScore;
-      next.HomeTeamScore = official.homeScore ?? next.HomeTeamScore;
-      next.WinningTeam = official.winner ?? next.WinningTeam;
-      next.Status = official.status;
-    } else {
-      const primaryHasMeaningfulScore =
-        typeof item.AwayTeamScore === 'number' &&
-        typeof item.HomeTeamScore === 'number' &&
-        (item.AwayTeamScore !== 0 || item.HomeTeamScore !== 0);
-
-      if (!primaryHasMeaningfulScore && (official.awayScore !== null || official.homeScore !== null)) {
-        next.AwayTeamScore = official.awayScore ?? next.AwayTeamScore;
-        next.HomeTeamScore = official.homeScore ?? next.HomeTeamScore;
-      }
-
-      if (!next.WinningTeam && official.winner) {
-        next.WinningTeam = official.winner;
-      }
-
-      if ((String(next.Status ?? '').trim().toLowerCase() === 'scheduled' || !next.Status) && official.status) {
-        next.Status = official.status;
-      }
-    }
-
-    if (!next.DateTimeUTC && official.startTimeUtc) {
-      next.DateTimeUTC = official.startTimeUtc;
-    }
-
-    return next;
-  });
 }
 
 export type NormalizedGame = {
@@ -1190,19 +930,6 @@ function normalizeCommonGame(item: AnyRecord): {
     pointSpread,
     isFeatured
   };
-}
-
-export function normalizeNflSchedule(item: NflScheduleItem): NormalizedGame {
-  const normalized = normalizeCommonGame(asRecord(item));
-  const homeTeam = canonicalizeNflTeamName(normalized.homeTeam);
-  const awayTeam = canonicalizeNflTeamName(normalized.awayTeam);
-  let winner = normalized.winner;
-  if (winner) {
-    winner = canonicalizeNflTeamName(winner);
-  }
-  const rawWeek = (item as NflScheduleItem).Week;
-  const week = typeof rawWeek === 'number' ? rawWeek : typeof rawWeek === 'string' ? Number(rawWeek) || null : null;
-  return { ...normalized, sport: 'NFL', homeTeam, awayTeam, winner, week };
 }
 
 export function normalizeNbaGame(item: NbaGameItem): NormalizedGame {

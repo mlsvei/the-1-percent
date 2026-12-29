@@ -42,7 +42,7 @@ import {
 import { renderBracketTeamIcon, renderUefaTeamIcon } from './lib/bracketIcons';
 import { MarchRegionView, MARCH_MADNESS_SEEDS, NCAAB_CONFERENCE_TEAMS } from './lib/marchMadness';
 import { nbaLogoUrl, nhlLogoUrl, nflLogoUrl } from './lib/teamAssets';
-import { ContestSportFilter, fmtDate, fmtDateEastern, fmtMonthYear, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter, streakPickStatusText, TIER_INFO } from './lib/format';
+import { ContestSportFilter, fmtDate, fmtDateEastern, fmtMonthYear, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter, streakPickStatusText, TIER_INFO, nflWeekLabel, isNflPlayoffContest } from './lib/format';
 import {
   leaderboardDisplayName,
   rankFromPoints,
@@ -500,6 +500,7 @@ export default function App() {
   const [isSavingShare, setIsSavingShare] = useState(false);
   const [newContestName, setNewContestName] = useState('');
   const [newContestType, setNewContestType] = useState<'PICKEM_NFL' | 'PICKEM_NBA' | 'PICKEM_NHL' | 'BRACKET_NCAAM' | 'STREAK'>('STREAK');
+  const [newContestNflPhase, setNewContestNflPhase] = useState<'REGULAR' | 'POSTSEASON'>('REGULAR');
   const [newContestSeason, setNewContestSeason] = useState('');
   const [newContestStartsAt, setNewContestStartsAt] = useState('');
   const [tiebreakerGuess, setTiebreakerGuess] = useState('');
@@ -2803,7 +2804,7 @@ export default function App() {
         season,
         startsAt: startsAtIso,
         lockMode: 'PER_GAME',
-        scoringConfig: {},
+        scoringConfig: newContestType === 'PICKEM_NFL' ? { nfl: { phase: newContestNflPhase } } : {},
         groupIds: [],
         status: 'DRAFT'
       });
@@ -2812,7 +2813,15 @@ export default function App() {
       setNewContestSeason('');
       setNewContestStartsAt('');
       await refreshAll(authToken, created.id);
-      setStatus('Contest created as a draft.');
+      setStatus(
+        newContestType !== 'PICKEM_NFL'
+          ? 'Contest created as a draft.'
+          : created.gamesLoaded
+            ? `Contest created as a draft with ${created.gamesLoaded} games loaded.`
+            : newContestNflPhase === 'POSTSEASON'
+              ? 'Contest created as a draft. Games will load once the playoff teams are set.'
+              : 'Contest created as a draft, but no games were found from that start date on.'
+      );
       openContestPage(created.id);
     } catch (err) {
       handleAppError(err);
@@ -4537,7 +4546,7 @@ export default function App() {
                         }}
                       >
                         {groupPicksGrid.weeks.map((week) => (
-                          <option key={week} value={week}>Week {week}</option>
+                          <option key={week} value={week}>{nflWeekLabel(week)}</option>
                         ))}
                       </select>
                     </div>
@@ -5025,8 +5034,8 @@ export default function App() {
                         const streakWindowEnd = contest.type === 'STREAK' ? contest.scoringConfig?.streakWindowEnd : null;
                         const timingIso = streakWindowEnd ? streakContestEndIso(streakWindowEnd) : contest.lockAt;
                         const timingVerb = streakWindowEnd || contest.lockMode === 'PER_GAME' ? 'Ends' : 'Locks';
-                        const lockCountdown = countdownWithin24h(timingIso, nowMs);
-                        const lockLabel = timingIso ? fmtDateEastern(timingIso) + ' ET' : null;
+                        const lockCountdown = isNflPlayoffContest(contest) ? null : countdownWithin24h(timingIso, nowMs);
+                        const lockLabel = isNflPlayoffContest(contest) ? 'after the Super Bowl' : timingIso ? fmtDateEastern(timingIso) + ' ET' : null;
                         const nextGameLockIso = contest.nextGameLockAt || (contest.lockMode !== 'PER_GAME' ? contest.startTime || contest.startsAt : null);
                         const action = contestPrimaryAction(contest);
                         const entryCount = contest.entryCount ?? 0;
@@ -5150,6 +5159,16 @@ export default function App() {
                       <option value="PICKEM_NHL">NHL Pick'em</option>
                       <option value="BRACKET_NCAAM">Bracket</option>
                     </select>
+                    {newContestType === 'PICKEM_NFL' ? (
+                      <select
+                        aria-label="Which NFL games"
+                        value={newContestNflPhase}
+                        onChange={(e) => setNewContestNflPhase(e.target.value as typeof newContestNflPhase)}
+                      >
+                        <option value="REGULAR">Regular season (from the start date through Week 18)</option>
+                        <option value="POSTSEASON">Playoffs (Wild Card through the Super Bowl)</option>
+                      </select>
+                    ) : null}
                     <input
                       value={newContestSeason}
                       onChange={(e) => setNewContestSeason(e.target.value)}
@@ -5197,7 +5216,7 @@ export default function App() {
                     <span className={'statusPill statusPill-' + selectedContest.status.toLowerCase()}>{selectedContest.status}</span>
                     <h2 className="contestTeaserTitle">{selectedContest.name}</h2>
                     <p className="contestTeaserMeta">{entryCount} {entryCount === 1 ? 'Entry' : 'Entries'}</p>
-                    {selectedContest.status === 'OPEN' && lockTarget ? (
+                    {selectedContest.status === 'OPEN' && lockTarget && new Date(lockTarget).getTime() > nowMs ? (
                       <p className="contestTeaserMeta">Locks in <LiveCountdown targetIso={lockTarget} /></p>
                     ) : null}
                     <p className="contestTeaserDescription">
@@ -5254,8 +5273,8 @@ export default function App() {
                 const streakWindowEnd = selectedContest.type === 'STREAK' ? selectedContest.scoringConfig?.streakWindowEnd : null;
                 const timingIso = streakWindowEnd ? streakContestEndIso(streakWindowEnd) : selectedContest.lockAt;
                 const timingVerb = streakWindowEnd || selectedContest.lockMode === 'PER_GAME' ? 'Ends' : 'Locks';
-                const lockCountdown = countdownWithin24h(timingIso, nowMs);
-                const lockLabel = timingIso ? fmtDateEastern(timingIso) + ' ET' : null;
+                const lockCountdown = isNflPlayoffContest(selectedContest) ? null : countdownWithin24h(timingIso, nowMs);
+                const lockLabel = isNflPlayoffContest(selectedContest) ? 'after the Super Bowl' : timingIso ? fmtDateEastern(timingIso) + ' ET' : null;
                 const nextGameLockIso =
                   selectedContest.nextGameLockAt ||
                   (selectedContest.lockMode !== 'PER_GAME' ? selectedContest.startTime || selectedContest.startsAt : null);
@@ -5301,7 +5320,7 @@ export default function App() {
 
                         <div className="weekProgressRow">
                           <span className="muted">
-                            {activeWeek != null ? `Week ${activeWeek}` : selectedContest.name}
+                            {activeWeek != null ? nflWeekLabel(activeWeek) : selectedContest.name}
                             {currentWeekPicksMade.total > 0 ? `: ${currentWeekRecord.wins}-${currentWeekRecord.losses}` : ''}
                           </span>
                           {currentWeekPicksMade.total > 0 ? (
@@ -5326,7 +5345,7 @@ export default function App() {
                                 className={'weekTabBtn ' + (week === activeWeek ? 'active' : '')}
                                 onClick={() => setSelectedWeek(week)}
                               >
-                                <span>Week {week}</span>
+                                <span>{nflWeekLabel(week)}</span>
                               </button>
                             ))}
                           </div>
@@ -5695,7 +5714,7 @@ export default function App() {
                     </div>
                   ) : null}
                   {isGamesLoading ? <p className="muted">Loading contest games...</p> : null}
-                  {!isGamesLoading && games.length === 0 ? <p className="muted">No games loaded for this contest yet.</p> : null}
+                  {!isGamesLoading && games.length === 0 ? <p className="muted">{selectedContest && isNflPlayoffContest(selectedContest) ? 'Playoff matchups will appear here as soon as the teams are set.' : 'No games loaded for this contest yet.'}</p> : null}
 
                   {!isGamesLoading && isMarchMadnessStandardContest ? (
                     <section className="uefaClassicBoard march64Board">

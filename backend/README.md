@@ -54,13 +54,9 @@ Do not rely on `localhost` or your Mac for live grading.
 - Detailed logs now show exactly which contests and game slots were synced and graded.
 
 ## Data providers
-- NFL: SportsDataIO
-- NBA: SportsDataIO
-- NCAAB: ESPN first, SportsDataIO fallback
-- NHL: SportsDataIO with NHL API fallback/enrichment
-- UEFA: SportsDataIO first, ESPN fallback
+- All sports, regular season and playoffs: ESPN's public scoreboard (no API key needed)
 
 ## Notes
-- SportsDataIO ingest sync is implemented for supported contests.
+- ESPN ingest sync is implemented for supported contests.
 - Pick'em contests can lock per game; brackets lock at contest start.
 - Manual admin regrade is available in the UI via `Run Grading Now`.

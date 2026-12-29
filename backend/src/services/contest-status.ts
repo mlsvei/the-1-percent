@@ -1,4 +1,5 @@
 import { query } from '../db.js';
+import { NFL_SUPER_BOWL_WEEK } from '../integrations/espn.js';
 
 type ContestStatus = 'DRAFT' | 'OPEN' | 'LOCKED' | 'COMPLETE';
 
@@ -13,7 +14,14 @@ type ContestAggregate = {
   final_count: number;
   earliest_start: string | null;
   latest_start: string | null;
+  max_week: number | null;
 };
+
+// Set by the Create Contest form (scoring_config.nfl.phase).
+export function isNflPlayoffContest(contest: { type: string; scoring_config: Record<string, unknown> | null }): boolean {
+  const nfl = contest.scoring_config?.nfl as { phase?: unknown } | undefined;
+  return contest.type === 'PICKEM_NFL' && nfl?.phase === 'POSTSEASON';
+}
 
 // Midnight Eastern at the start of the day after `dateKey` - i.e. the exact
 // moment `dateKey` ends in Eastern time, DST-aware.
@@ -66,6 +74,13 @@ function nextContestStatus(contest: ContestAggregate, now: Date): ContestStatus 
     return contest.status;
   }
 
+  // Later playoff rounds don't exist until the earlier ones are played, so
+  // every game so far being over doesn't mean the contest is. It stays open
+  // between rounds until the Super Bowl is on the board.
+  if (isNflPlayoffContest(contest) && (contest.max_week ?? 0) < NFL_SUPER_BOWL_WEEK) {
+    return 'OPEN';
+  }
+
   if (contest.game_count > 0 && contest.final_count >= contest.game_count) {
     return 'COMPLETE';
   }
@@ -110,7 +125,8 @@ export async function refreshContestStatuses(contestId?: string): Promise<void> 
          )
        )::int as final_count,
        min(g.start_time) as earliest_start,
-       max(g.start_time) as latest_start
+       max(g.start_time) as latest_start,
+       max(g.week)::int as max_week
      from contests c
      left join games g on g.contest_id = c.id
      ${where}

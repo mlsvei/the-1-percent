@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { pool, query } from '../src/db.js';
-import { fetchNbaGamesByDate, normalizeNbaGame, type NormalizedGame } from '../src/integrations/sportsdataio.js';
+import { fetchNbaGamesByDate, normalizeNbaGame, type NormalizedGame } from '../src/integrations/espn.js';
 import { gradeContests } from '../src/services/grading.js';
 
 type ContestPlan = {

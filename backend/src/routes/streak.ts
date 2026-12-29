@@ -7,7 +7,7 @@ import { requireContestCreator } from '../middleware/require-contest-creator.js'
 import { refreshContestStatuses } from '../services/contest-status.js';
 import { ensureStreakSchema, hasGameLikelyStarted, verifyEspnTraceable } from '../services/streak.js';
 import { gradeContest, regradeStreakPicks } from '../services/grading.js';
-import type { NormalizedGame } from '../integrations/sportsdataio.js';
+import type { NormalizedGame } from '../integrations/espn.js';
 import type { AuthenticatedRequest } from '../types.js';
 
 export const streakRouter = Router();

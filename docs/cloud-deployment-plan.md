@@ -4,7 +4,7 @@
 - Frontend: Vercel serving the React/Vite app
 - Backend: Render or Railway serving the Node/Express API and ingest worker
 - Database: Supabase Postgres
-- Sports data: SportsDataIO primary, ESPN/NHL API fallbacks where already configured
+- Sports data: ESPN's public scoreboard for every sport (no API key)
 
 ## Production URLs
 Use real public URLs instead of localhost:
@@ -19,8 +19,6 @@ Do not keep `127.0.0.1` or `localhost` in production env files.
 - Config file: `/Applications/Codex stuff/render.yaml`
 - Set secrets in Render:
   - `DATABASE_URL`
-  - `SPORTSDATAIO_API_KEY`
-  - `SPORTSDATAAPI_KEY`
 - Build command: `npm ci && npm run build`
 - Start command: `npm run start`
 - Health check: `/api/health`

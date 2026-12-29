@@ -4,7 +4,7 @@ import { getContestsForIngest, getLastIngestWarnings, syncContestGames, type Syn
 import { gradeContests } from './grading.js';
 
 // Poll fast only while a game is live or about to kick off; otherwise poll rarely.
-// This is what keeps SportsDataIO call volume sane - most of the week nothing is
+// This is what keeps ESPN call volume sane - most of the week nothing is
 // being played, so there is nothing to gain from polling every few minutes.
 const ACTIVE_INTERVAL_SECONDS = Math.max(config.ingest.intervalSeconds, 120);
 const IDLE_INTERVAL_SECONDS = 3600;

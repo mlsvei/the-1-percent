@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { query } from '../db.js';
-import type { NormalizedGame } from '../integrations/sportsdataio.js';
+import type { NormalizedGame } from '../integrations/espn.js';
 
 let streakSchemaEnsured = false;
 
@@ -166,12 +166,10 @@ export function buildStreakLeaderboardPickStatus(
   };
 }
 
-// Only NFL/NBA/NCAAM/Soccer games are reliably traceable back to a real ESPN
-// event id in this app's ingest (see game-ingest.ts/sportsdataio.ts) - NHL
-// never goes through ESPN, and NBA/NCAAM/Soccer silently fall back to a
-// SportsDataIO id on days ESPN's feed fails. Returns null when the id can't
-// be trusted as an ESPN event id, so prop creation/grading can fail safely
-// instead of guessing.
+// NHL games are keyed by team+date rather than ESPN's event id (see
+// integrations/espn.ts), and some older rows carry an id from a previous score
+// provider. Returns null when the id can't be trusted as an ESPN event id, so
+// prop creation/grading can fail safely instead of guessing.
 export function resolveEspnGameId(providerGameId: string, sport: NormalizedGame['sport']): string | null {
   if (sport === 'NHL') return null;
   if (providerGameId.startsWith('ESPN-')) return providerGameId.slice('ESPN-'.length);
@@ -246,8 +244,8 @@ type GameForProp = {
   status: string;
 };
 
-// Confirms a game is really backed by ESPN data (not a SportsDataIO-fallback
-// or synthetic id) before a prop is ever attached to it - lets prop creation
+// Confirms a game is really backed by ESPN data (not a
+// synthetic id) before a prop is ever attached to it - lets prop creation
 // fail loudly and immediately instead of a prop silently never grading.
 export async function verifyEspnTraceable(game: GameForProp): Promise<void> {
   const espnGameId = resolveEspnGameId(game.providerGameId, game.sport);
@@ -255,7 +253,7 @@ export async function verifyEspnTraceable(game: GameForProp): Promise<void> {
     throw new Error(
       game.sport === 'NHL'
         ? 'Props are not supported for NHL games yet.'
-        : "This game isn't sourced from ESPN play-by-play (it was likely ingested via the SportsDataIO fallback) and can't support props."
+        : "This game isn't linked to ESPN play-by-play and can't support props."
     );
   }
 

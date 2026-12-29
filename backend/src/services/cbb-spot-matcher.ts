@@ -1,4 +1,4 @@
-import { fetchCbbGamesByDate, normalizeCbbGame, type NormalizedGame } from '../integrations/sportsdataio.js';
+import { fetchCbbGamesByDate, normalizeCbbGame, type NormalizedGame } from '../integrations/espn.js';
 
 type SpotFactors = {
   away_revenge: number;
