@@ -2,6 +2,8 @@ import { config } from '../config.js';
 import { query } from '../db.js';
 import { getContestsForIngest, getLastIngestWarnings, syncContestGames, type SyncContestResult } from './game-ingest.js';
 import { gradeContests } from './grading.js';
+import { getFailingEspnFeeds } from '../integrations/espn.js';
+import { checkScoreFeedAlerts } from './score-feed-alerts.js';
 
 // Poll fast only while a game is live or about to kick off; otherwise poll rarely.
 // This is what keeps ESPN call volume sane - most of the week nothing is
@@ -44,7 +46,7 @@ let workerStatus: WorkerStatus = {
 };
 
 export function getIngestWorkerStatus() {
-  return { ...workerStatus };
+  return { ...workerStatus, failingFeeds: getFailingEspnFeeds().map((f) => ({ feed: f.feed, since: new Date(f.since).toISOString() })) };
 }
 
 function formatSyncLog(results: SyncContestResult[]): string {
@@ -172,6 +174,7 @@ export function startIngestWorker(): { stop: () => void } {
   const tick = async () => {
     if (running || stopped) return;
     running = true;
+    const startedAtMs = Date.now();
 
     try {
       await runCycle();
@@ -186,6 +189,7 @@ export function startIngestWorker(): { stop: () => void } {
       };
       console.error('[ingest-worker] cycle failed:', error);
     } finally {
+      await checkScoreFeedAlerts(startedAtMs);
       running = false;
       await scheduleNext();
     }

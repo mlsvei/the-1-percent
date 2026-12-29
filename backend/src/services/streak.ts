@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { query } from '../db.js';
-import type { NormalizedGame } from '../integrations/espn.js';
+import { ESPN_TIMEOUT_MS, recordEspnFailure, recordEspnSuccess, type NormalizedGame } from '../integrations/espn.js';
 
 let streakSchemaEnsured = false;
 
@@ -228,11 +228,18 @@ export async function fetchEspnSummary(sport: NormalizedGame['sport'], espnGameI
     throw new Error(`Props are not supported for sport ${sport}`);
   }
   const url = `https://site.api.espn.com/apis/site/v2/sports/${leaguePath}/summary?event=${espnGameId}`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`ESPN summary request failed: ${response.status} ${response.statusText}`);
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(ESPN_TIMEOUT_MS) });
+    if (!response.ok) {
+      throw new Error(`ESPN summary request failed: ${response.status} ${response.statusText}`);
+    }
+    const summary = (await response.json()) as EspnSummary;
+    recordEspnSuccess('props');
+    return summary;
+  } catch (error) {
+    recordEspnFailure('props', error);
+    throw error;
   }
-  return (await response.json()) as EspnSummary;
 }
 
 type GameForProp = {

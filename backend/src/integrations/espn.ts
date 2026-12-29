@@ -310,9 +310,37 @@ export function getEspnFailureCount(): number {
   return espnFailureCount;
 }
 
+export type FailingFeed = { feed: string; since: number; lastFailedAt: number; error: string };
+
+const failingFeeds = new Map<string, FailingFeed>();
+
+// Feeds that have done nothing but fail since `since`; any success clears one.
+export function getFailingEspnFeeds(): FailingFeed[] {
+  return [...failingFeeds.values()];
+}
+
+export function recordEspnSuccess(feed: string): void {
+  failingFeeds.delete(feed);
+}
+
+export function recordEspnFailure(feed: string, error: unknown): void {
+  const now = Date.now();
+  failingFeeds.set(feed, {
+    feed,
+    since: failingFeeds.get(feed)?.since ?? now,
+    lastFailedAt: now,
+    error: error instanceof Error ? error.message : String(error)
+  });
+}
+
+// Without a limit, a feed that accepts requests but never answers would stall
+// score updates for every sport.
+export const ESPN_TIMEOUT_MS = 20_000;
+
 async function fetchEspnEvents(pathAndQuery: string): Promise<AnyRecord[]> {
+  const feed = pathAndQuery.split('/scoreboard')[0];
   try {
-    const response = await fetch(`${ESPN_API_BASE}/${pathAndQuery}`);
+    const response = await fetch(`${ESPN_API_BASE}/${pathAndQuery}`, { signal: AbortSignal.timeout(ESPN_TIMEOUT_MS) });
     if (!response.ok) {
       const text = await response.text();
       throw new Error(`ESPN request failed (${pathAndQuery}): ${response.status} ${response.statusText} - ${text.slice(0, 300)}`);
@@ -320,9 +348,11 @@ async function fetchEspnEvents(pathAndQuery: string): Promise<AnyRecord[]> {
     const body = asRecord((await response.json()) as unknown);
     // A real scoreboard always has an events list, even on a day with no games.
     if (!Array.isArray(body.events)) throw new Error(`ESPN response had no events list (${pathAndQuery})`);
+    recordEspnSuccess(feed);
     return body.events as AnyRecord[];
   } catch (error) {
     espnFailureCount += 1;
+    recordEspnFailure(feed, error);
     throw error;
   }
 }
