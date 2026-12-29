@@ -522,6 +522,7 @@ export default function App() {
   const [deleteAccountForm, setDeleteAccountForm] = useState<{
     preview: AccountDeletionPreview;
     password: string;
+    confirmText: string;
     error: string;
     isDeleting: boolean;
   } | null>(null);
@@ -2774,19 +2775,23 @@ export default function App() {
     setError('');
     try {
       const preview = await api.accountDeletionPreview(authToken);
-      setDeleteAccountForm({ preview, password: '', error: '', isDeleting: false });
+      setDeleteAccountForm({ preview, password: '', confirmText: '', error: '', isDeleting: false });
     } catch (err) {
       handleAppError(err);
     }
   }
 
+  // A password manager can fill the password on its own, so typing the word is
+  // what shows the person means it.
+  const canDeleteAccount =
+    deleteAccountForm != null &&
+    !deleteAccountForm.isDeleting &&
+    deleteAccountForm.password !== '' &&
+    deleteAccountForm.confirmText.trim().toUpperCase() === 'DELETE';
+
   async function onDeleteAccount(e: FormEvent) {
     e.preventDefault();
-    if (!deleteAccountForm || deleteAccountForm.isDeleting) return;
-    if (!deleteAccountForm.password) {
-      setDeleteAccountForm({ ...deleteAccountForm, error: 'Enter your password.' });
-      return;
-    }
+    if (!deleteAccountForm || !canDeleteAccount) return;
 
     setDeleteAccountForm({ ...deleteAccountForm, error: '', isDeleting: true });
     try {
@@ -3617,7 +3622,7 @@ export default function App() {
               </>
             ) : null}
             <form className="stack" onSubmit={onDeleteAccount}>
-              <label htmlFor="delete-account-password">Enter your password to confirm</label>
+              <label htmlFor="delete-account-password">Enter your password</label>
               <input
                 id="delete-account-password"
                 type="password"
@@ -3626,9 +3631,21 @@ export default function App() {
                 onChange={(e) => setDeleteAccountForm({ ...deleteAccountForm, password: e.target.value, error: '' })}
                 disabled={deleteAccountForm.isDeleting}
               />
+              <label htmlFor="delete-account-confirm">Type DELETE to confirm</label>
+              <input
+                id="delete-account-confirm"
+                type="text"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                value={deleteAccountForm.confirmText}
+                onChange={(e) => setDeleteAccountForm({ ...deleteAccountForm, confirmText: e.target.value })}
+                disabled={deleteAccountForm.isDeleting}
+              />
               {deleteAccountForm.error ? <p className="deleteAccountError" role="alert">{deleteAccountForm.error}</p> : null}
               <button type="button" className="secondary" onClick={() => setDeleteAccountForm(null)} disabled={deleteAccountForm.isDeleting}>Cancel</button>
-              <button type="submit" className="dangerBtn" disabled={deleteAccountForm.isDeleting}>
+              <button type="submit" className="dangerBtn" disabled={!canDeleteAccount}>
                 {deleteAccountForm.isDeleting ? 'Deleting...' : 'Delete My Account'}
               </button>
             </form>
