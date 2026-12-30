@@ -1,14 +1,18 @@
 export const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api';
 
-export type ApiError = { error?: string; detail?: string };
+export type ApiError = { error?: string; detail?: string; lockedGameIds?: string[]; missingGameIds?: string[] };
 
 export class ApiRequestError extends Error {
   status: number;
+  // Games a picks submission was refused for (already started, or no longer
+  // in the contest) - the rest of the picks can be resent without them.
+  rejectedGameIds: string[];
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, rejectedGameIds: string[] = []) {
     super(message);
     this.name = 'ApiRequestError';
     this.status = status;
+    this.rejectedGameIds = rejectedGameIds;
   }
 }
 
@@ -47,8 +51,8 @@ async function request<T>(path: string, options: RequestInit = {}, authToken?: s
   }
 
   if (!response.ok) {
-    const message = (body as ApiError).error ?? response.statusText;
-    throw new ApiRequestError(message, response.status);
+    const { error, lockedGameIds = [], missingGameIds = [] } = body as ApiError;
+    throw new ApiRequestError(error ?? response.statusText, response.status, [...lockedGameIds, ...missingGameIds]);
   }
 
   return body as T;

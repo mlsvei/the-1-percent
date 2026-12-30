@@ -489,16 +489,23 @@ async function upsertContestGames(contestId: string, games: NormalizedGame[]): P
     for (const game of games) {
       const winner = inferWinner(game.status, game);
 
+      // The NFL moves games to other days (and lists late-season ones at a
+      // placeholder time until they're scheduled), but two teams only meet
+      // once per week at a given stadium - so an NFL game is matched by its
+      // week, not its date. Otherwise a moved game gets added a second time.
       const existingByMatchup = await client.query<{ id: string }>(
         `select id
          from games
          where contest_id = $1
            and home_team = $2
            and away_team = $3
-           and date(start_time at time zone 'UTC') = date($4::timestamptz at time zone 'UTC')
-         order by start_time asc
+           and (
+             date(start_time at time zone 'UTC') = date($4::timestamptz at time zone 'UTC')
+             or (sport = 'NFL' and week = $5::int)
+           )
+         order by (provider_game_id = $6) desc, start_time asc
          limit 1`,
-        [contestId, game.homeTeam, game.awayTeam, game.startTime]
+        [contestId, game.homeTeam, game.awayTeam, game.startTime, game.sport === 'NFL' ? game.week : null, game.providerGameId]
       );
 
       if (existingByMatchup.rows[0]) {
