@@ -11,6 +11,7 @@ import { healthRouter } from './routes/health.js';
 import { streakRouter } from './routes/streak.js';
 import { submissionsRouter } from './routes/submissions.js';
 import { usersRouter } from './routes/users.js';
+import { errorHandler } from './services/async-router.js';
 import { startIngestWorker } from './services/ingest-worker.js';
 import { seedDefaultsIfNeeded } from './services/seed-defaults.js';
 
@@ -28,10 +29,7 @@ app.use('/api', entriesRouter);
 app.use('/api', submissionsRouter);
 app.use('/api', streakRouter);
 
-app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  console.error(error);
-  res.status(500).json({ error: 'Internal server error' });
-});
+app.use(errorHandler);
 
 let stopIngestWorker: (() => void) | null = null;
 
@@ -57,11 +55,9 @@ process.on('SIGINT', async () => {
   process.exit(0);
 });
 
-// A route's unguarded `await query(...)` rejecting (e.g. a unique constraint
-// violation) is an unhandled rejection, not something Express's error
-// middleware above ever sees - by default Node crashes the whole process on
-// one, taking every in-flight request down with it. Log instead of exiting
-// so one bad request can't take the backend offline for everyone else.
+// Failures inside routes reach errorHandler above. This catches the rest, such
+// as background work nobody awaits - by default Node would exit on one and take
+// the backend offline for everyone.
 process.on('unhandledRejection', (reason) => {
   console.error('[unhandledRejection]', reason);
 });

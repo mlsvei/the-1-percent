@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { Router, type Response } from 'express';
+import type { Response } from 'express';
+import { createRouter } from '../services/async-router.js';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
@@ -9,7 +10,7 @@ import { hasGameLikelyStarted, buildStreakLeaderboardPickStatus, type StreakLead
 import { ensureGroupRemovalsTable, isRemovedFromGroup } from '../services/group-removals.js';
 import type { AuthenticatedRequest } from '../types.js';
 
-export const groupsRouter = Router();
+export const groupsRouter = createRouter();
 
 const REMOVED_MESSAGE = "The group owner removed you from this group, so you can't rejoin unless they allow you back.";
 

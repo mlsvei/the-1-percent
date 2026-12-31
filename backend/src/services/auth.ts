@@ -15,6 +15,8 @@ type AuthTokenPayload = {
   email: string;
   iat: number;
   exp: number;
+  // Marks which password the login was made with. Missing on older logins.
+  pwv?: string;
 };
 
 let warnedFallbackSecret = false;
@@ -42,13 +44,20 @@ function signHmac(input: string): string {
   return createHmac('sha256', authSecret()).update(input).digest('base64url');
 }
 
-export function issueAuthToken(user: Pick<AuthUser, 'id' | 'email'>): string {
+// Changes whenever the password does. Keyed, so the token gives nothing away
+// about the stored hash.
+function passwordVersion(passwordHash: string): string {
+  return signHmac(`pwv:${passwordHash}`).slice(0, 16);
+}
+
+export function issueAuthToken(user: Pick<AuthUser, 'id' | 'email'> & { passwordHash: string }): string {
   const now = Math.floor(Date.now() / 1000);
   const payload: AuthTokenPayload = {
     sub: user.id,
     email: user.email,
     iat: now,
-    exp: now + config.jwt.tokenTtlHours * 60 * 60
+    exp: now + config.jwt.tokenTtlHours * 60 * 60,
+    pwv: passwordVersion(user.passwordHash)
   };
 
   const header = encodeBase64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
@@ -82,6 +91,42 @@ export function verifyAuthToken(token: string): AuthTokenPayload {
   }
 
   return payload;
+}
+
+type CurrentPassword = { version: string; changedAt: number } | null;
+
+const PASSWORD_CACHE_MS = 30 * 1000;
+const passwordCache = new Map<string, { value: CurrentPassword; loadedAt: number }>();
+
+async function currentPassword(userId: string): Promise<CurrentPassword> {
+  const cached = passwordCache.get(userId);
+  if (cached && Date.now() - cached.loadedAt < PASSWORD_CACHE_MS) return cached.value;
+
+  const loadedAt = Date.now();
+  const result = await query<{ passwordHash: string; updatedAt: Date }>(
+    'select password_hash as "passwordHash", updated_at as "updatedAt" from user_credentials where user_id = $1',
+    [userId]
+  );
+  const row = result.rows[0];
+  const value = row ? { version: passwordVersion(row.passwordHash), changedAt: new Date(row.updatedAt).getTime() } : null;
+  if (passwordCache.size > 5000) passwordCache.clear();
+  passwordCache.set(userId, { value, loadedAt });
+  return value;
+}
+
+export function forgetCachedPassword(userId: string): void {
+  passwordCache.delete(userId);
+}
+
+// Whether a login is still good: made with the account's current password, on
+// an account that still exists. Resetting a password signs out everywhere else.
+export async function isSessionCurrent(payload: AuthTokenPayload): Promise<boolean> {
+  const current = await currentPassword(payload.sub);
+  if (!current) return false;
+  if (payload.pwv) return payload.pwv === current.version;
+  // Logins from before pwv existed go by date instead. The minute allows for
+  // the server's and the database's clocks disagreeing.
+  return payload.iat * 1000 >= current.changedAt - 60 * 1000;
 }
 
 export function hashPassword(password: string): string {
@@ -149,5 +194,10 @@ export async function consumePasswordResetToken(rawToken: string): Promise<strin
      returning user_id as "userId"`,
     [tokenHash]
   );
-  return result.rows[0]?.userId ?? null;
+  const userId = result.rows[0]?.userId ?? null;
+  if (userId) {
+    // Any other reset links still sitting in the inbox stop working too.
+    await query('update password_reset_tokens set used_at = now() where user_id = $1 and used_at is null', [userId]);
+  }
+  return userId;
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Router } from 'express';
+import { createRouter } from '../services/async-router.js';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
@@ -10,7 +10,7 @@ import { gradeContest, regradeStreakPicks } from '../services/grading.js';
 import type { NormalizedGame } from '../integrations/espn.js';
 import type { AuthenticatedRequest } from '../types.js';
 
-export const streakRouter = Router();
+export const streakRouter = createRouter();
 
 const createStreakPickSchema = z.union([
   z.object({ gameId: z.string().uuid(), pickedWinner: z.string().min(1) }),

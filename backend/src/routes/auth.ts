@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Router } from 'express';
+import { createRouter } from '../services/async-router.js';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { query } from '../db.js';
@@ -9,14 +9,29 @@ import {
   createPasswordResetToken,
   ensureAuthTables,
   ensurePasswordResetTable,
+  forgetCachedPassword,
   hashPassword,
   issueAuthToken,
   verifyPassword
 } from '../services/auth.js';
 import { sendEmail } from '../services/email.js';
+import { AttemptLimiter, clientIp, sendTooManyAttempts } from '../services/rate-limit.js';
 import type { AuthenticatedRequest } from '../types.js';
 
-export const authRouter = Router();
+export const authRouter = createRouter();
+
+const MINUTE = 60 * 1000;
+// Wrong passwords for one account from one place.
+const loginLimiter = new AttemptLimiter(10, 15 * MINUTE);
+// Wrong passwords for one account from everywhere. Higher, so a stranger can't
+// easily lock someone out of their own account.
+const accountLoginLimiter = new AttemptLimiter(50, 15 * MINUTE);
+// Wrong passwords from one place across all accounts. Many people can share an
+// address (a school, an office), so it's generous.
+const ipLoginLimiter = new AttemptLimiter(100, 15 * MINUTE);
+const registerLimiter = new AttemptLimiter(30, 60 * MINUTE);
+const resetEmailLimiter = new AttemptLimiter(5, 60 * MINUTE);
+const ipResetEmailLimiter = new AttemptLimiter(30, 60 * MINUTE);
 
 const registerSchema = z.object({
   email: z.string().email(),
@@ -89,9 +104,9 @@ async function loadUserById(userId: string) {
   return result.rows[0] ?? null;
 }
 
-function authResponse(user: UserRow) {
+function authResponse(user: UserRow & { passwordHash: string }) {
   return {
-    token: issueAuthToken({ id: user.id, email: user.email }),
+    token: issueAuthToken({ id: user.id, email: user.email, passwordHash: user.passwordHash }),
     user: {
       id: user.id,
       email: user.email,
@@ -109,6 +124,12 @@ authRouter.post('/auth/register', async (req, res) => {
     return;
   }
 
+  const waitMs = registerLimiter.take(clientIp(req));
+  if (waitMs > 0) {
+    sendTooManyAttempts(res, waitMs, 'new accounts from this connection');
+    return;
+  }
+
   await ensureAuthTables();
 
   const email = parsed.data.email.trim().toLowerCase();
@@ -120,7 +141,7 @@ authRouter.post('/auth/register', async (req, res) => {
     return;
   }
 
-  let user: UserRow;
+  let user: UserRow & { passwordHash: string };
   if (existing) {
     await query(
       'update users set display_name = $2, timezone = $3 where id = $1',
@@ -130,6 +151,7 @@ authRouter.post('/auth/register', async (req, res) => {
       'insert into user_credentials (user_id, password_hash) values ($1, $2) on conflict (user_id) do update set password_hash = excluded.password_hash, updated_at = now()',
       [existing.id, passwordHash]
     );
+    forgetCachedPassword(existing.id);
     user = {
       ...existing,
       displayName: parsed.data.displayName,
@@ -164,15 +186,35 @@ authRouter.post('/auth/login', async (req, res) => {
     return;
   }
 
+  const email = parsed.data.email.trim().toLowerCase();
+  const ip = clientIp(req);
+  const limits: Array<[AttemptLimiter, string]> = [
+    [loginLimiter, `${email}|${ip}`],
+    [ipLoginLimiter, ip],
+    [accountLoginLimiter, email]
+  ];
+  for (const [limiter, key] of limits) {
+    const waitMs = limiter.take(key);
+    if (waitMs > 0) {
+      sendTooManyAttempts(res, waitMs, 'login attempts');
+      return;
+    }
+  }
+
   await ensureAuthTables();
 
-  const user = await loadUserByEmail(parsed.data.email);
+  const user = await loadUserByEmail(email);
   if (!user?.passwordHash || !verifyPassword(parsed.data.password, user.passwordHash)) {
     res.status(401).json({ error: 'Invalid email or password' });
     return;
   }
 
-  res.json(authResponse(user));
+  // Only wrong passwords count.
+  loginLimiter.clear(`${email}|${ip}`);
+  ipLoginLimiter.refund(ip);
+  accountLoginLimiter.refund(email);
+
+  res.json(authResponse({ ...user, passwordHash: user.passwordHash }));
 });
 
 
@@ -195,6 +237,13 @@ authRouter.post('/auth/forgot-password', async (req, res) => {
   const parsed = forgotPasswordSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+
+  const waitMs =
+    ipResetEmailLimiter.take(clientIp(req)) || resetEmailLimiter.take(parsed.data.email.trim().toLowerCase());
+  if (waitMs > 0) {
+    sendTooManyAttempts(res, waitMs, 'password reset emails');
     return;
   }
 
@@ -244,12 +293,17 @@ authRouter.post('/auth/reset-password', async (req, res) => {
     'insert into user_credentials (user_id, password_hash) values ($1, $2) on conflict (user_id) do update set password_hash = excluded.password_hash, updated_at = now()',
     [userId, passwordHash]
   );
+  forgetCachedPassword(userId);
 
   const user = await loadUserById(userId);
   if (!user) {
     res.status(404).json({ error: 'User not found' });
     return;
   }
+
+  // Proving they own the inbox lifts any lock from earlier wrong guesses.
+  accountLoginLimiter.clear(user.email.toLowerCase());
+  loginLimiter.clear(`${user.email.toLowerCase()}|${clientIp(req)}`);
 
   res.json(authResponse({ ...user, passwordHash }));
 });

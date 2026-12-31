@@ -1,6 +1,6 @@
-import { Router } from 'express';
+import { createRouter } from '../services/async-router.js';
 
-export const assetsRouter = Router();
+export const assetsRouter = createRouter();
 
 const LEAGUE_MAP: Record<string, 'nba' | 'nhl' | 'nfl'> = {
   nba: 'nba',

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Router } from 'express';
+import { createRouter } from '../services/async-router.js';
 import { z } from 'zod';
 import { pool, query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
@@ -16,7 +16,7 @@ type Contest = {
   scoring_config: Record<string, unknown> | null;
 };
 
-export const submissionsRouter = Router();
+export const submissionsRouter = createRouter();
 
 const pickSchema = z.object({
   gameId: z.string().uuid(),

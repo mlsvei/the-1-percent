@@ -2218,6 +2218,11 @@ export default function App() {
         completeSignIn(auth, 'Logged in.');
       }
     } catch (err) {
+      // A 401 here is a wrong password, not an expired session.
+      if (err instanceof ApiRequestError && err.status === 401) {
+        setError(err.message);
+        return;
+      }
       handleAppError(err);
     }
   }

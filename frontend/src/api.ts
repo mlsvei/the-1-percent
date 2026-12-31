@@ -1,6 +1,9 @@
 export const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api';
 
-export type ApiError = { error?: string; detail?: string; lockedGameIds?: string[]; missingGameIds?: string[] };
+// `error` is normally a sentence, but a form check sends its details instead.
+type FormProblems = { formErrors?: string[]; fieldErrors?: Record<string, string[]> };
+
+export type ApiError = { error?: string | FormProblems; detail?: string; lockedGameIds?: string[]; missingGameIds?: string[] };
 
 export class ApiRequestError extends Error {
   status: number;
@@ -14,6 +17,15 @@ export class ApiRequestError extends Error {
     this.status = status;
     this.rejectedGameIds = rejectedGameIds;
   }
+}
+
+function errorMessage(error: ApiError['error'], status: number): string {
+  if (typeof error === 'string' && error) return error;
+  if (error && typeof error === 'object') {
+    const first = [...(error.formErrors ?? []), ...Object.values(error.fieldErrors ?? {}).flat()][0];
+    if (first) return first;
+  }
+  return status >= 500 ? 'Something went wrong on our end. Please try again in a moment.' : 'Something went wrong. Please try again.';
 }
 
 async function request<T>(path: string, options: RequestInit = {}, authToken?: string): Promise<T> {
@@ -33,7 +45,7 @@ async function request<T>(path: string, options: RequestInit = {}, authToken?: s
       headers
     });
   } catch {
-    throw new Error('Backend unavailable. Check your API URL, browser network access, and backend status.');
+    throw new Error("Can't reach The 1% right now. Check your internet connection and try again.");
   }
 
   const text = await response.text();
@@ -43,16 +55,15 @@ async function request<T>(path: string, options: RequestInit = {}, authToken?: s
     try {
       body = JSON.parse(text);
     } catch {
-      const hint = text.trim().startsWith('<')
-        ? 'Server returned HTML instead of JSON. Check frontend/backend dev servers and API base URL.'
-        : 'Server returned a non-JSON response.';
-      throw new Error(hint);
+      // Not from our server, but from something in front of it, e.g. while it
+      // restarts.
+      throw new Error('The 1% is temporarily unavailable. Please try again in a moment.');
     }
   }
 
   if (!response.ok) {
     const { error, lockedGameIds = [], missingGameIds = [] } = body as ApiError;
-    throw new ApiRequestError(error ?? response.statusText, response.status, [...lockedGameIds, ...missingGameIds]);
+    throw new ApiRequestError(errorMessage(error, response.status), response.status, [...lockedGameIds, ...missingGameIds]);
   }
 
   return body as T;

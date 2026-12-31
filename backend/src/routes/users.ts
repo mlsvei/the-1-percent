@@ -1,17 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { Router } from 'express';
+import { createRouter } from '../services/async-router.js';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
 import { deleteAccount, previewAccountDeletion } from '../services/account-deletion.js';
-import { verifyPassword } from '../services/auth.js';
+import { forgetCachedPassword, verifyPassword } from '../services/auth.js';
+import { AttemptLimiter, sendTooManyAttempts } from '../services/rate-limit.js';
 import { entryHasPicksSql } from '../services/entry-rules.js';
 import { ensureUserShareColumns } from '../services/user-share.js';
 import { getTopOneLeaderboardRows, computeTiers, MIN_ENTRIES_FOR_TOP_FINISH } from '../services/top-one-leaderboard.js';
 import type { AuthenticatedRequest } from '../types.js';
 
-export const usersRouter = Router();
+export const usersRouter = createRouter();
 
 const createUserSchema = z.object({
   email: z.string().email(),
@@ -117,6 +118,8 @@ usersRouter.get('/users/me/deletion-preview', requireUser, async (req: Authentic
   res.json(await previewAccountDeletion(req.userId as string));
 });
 
+const deletePasswordLimiter = new AttemptLimiter(10, 15 * 60 * 1000);
+
 // Wrong password is a 403, not a 401: the app treats 401 as an expired session
 // and would sign the person out.
 usersRouter.post('/users/me/delete', requireUser, async (req: AuthenticatedRequest, res) => {
@@ -142,12 +145,18 @@ usersRouter.post('/users/me/delete', requireUser, async (req: AuthenticatedReque
       res.status(403).json({ error: "The contest creator's account can't be deleted here." });
       return;
     }
+    const waitMs = deletePasswordLimiter.take(req.userId as string);
+    if (waitMs > 0) {
+      sendTooManyAttempts(res, waitMs, 'password attempts');
+      return;
+    }
     if (!user.passwordHash || !verifyPassword(parsed.data.password, user.passwordHash)) {
       res.status(403).json({ error: "That password isn't right. Please try again." });
       return;
     }
 
     await deleteAccount(req.userId as string);
+    forgetCachedPassword(req.userId as string);
     res.json({ ok: true });
   } catch (error) {
     console.error('[users] Failed deleting account:', error);

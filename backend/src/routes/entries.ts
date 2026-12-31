@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Router } from 'express';
+import { createRouter } from '../services/async-router.js';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { refreshContestStatuses } from '../services/contest-status.js';
@@ -8,7 +8,7 @@ import { tiebreakerGameFor } from '../services/weekly-winners.js';
 import { requireUser } from '../middleware/require-user.js';
 import type { AuthenticatedRequest } from '../types.js';
 
-export const entriesRouter = Router();
+export const entriesRouter = createRouter();
 
 const entryTiebreakerSchema = z.object({
   week: z.number().int().min(0).default(0),
