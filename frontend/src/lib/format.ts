@@ -153,7 +153,7 @@ export function contestMatchesSportFilter(contest: Pick<Contest, 'type' | 'name'
   if (filter === 'ALL') return true;
 
   const name = contest.name.toLowerCase();
-  const isBasketball = contest.type === 'PICKEM_NBA' || name.includes('nba') || name.includes('basketball') || name.includes('ncaam');
+  const isBasketball = contest.type === 'PICKEM_NBA' || name.includes('nba') || name.includes('basketball') || name.includes('ncaam') || name.includes('march madness');
   const isOlympics = name.includes('olympic');
   const isFootball = contest.type === 'PICKEM_NFL' || name.includes('nfl') || name.includes('football');
   const isHockey = contest.type === 'PICKEM_NHL' || name.includes('hockey') || name.includes('nhl');
