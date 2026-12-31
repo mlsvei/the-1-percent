@@ -9,6 +9,7 @@ import {
   GroupMember,
   RemovedGroupMember,
   GroupPicksGrid,
+  WeeklyWinnersRow,
   GroupStreakPicksGrid,
   PublicGroupRow,
   GroupSearchRow,
@@ -43,7 +44,7 @@ import {
 import { renderBracketTeamIcon, renderUefaTeamIcon } from './lib/bracketIcons';
 import { MarchRegionView, MARCH_MADNESS_SEEDS, NCAAB_CONFERENCE_TEAMS } from './lib/marchMadness';
 import { nbaLogoUrl, nhlLogoUrl, nflLogoUrl } from './lib/teamAssets';
-import { ContestSportFilter, fmtDate, fmtDateEastern, fmtMonthYear, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter, streakPickStatusText, TIER_INFO, nflWeekLabel, isNflPlayoffContest } from './lib/format';
+import { ContestSportFilter, fmtDate, fmtDateEastern, fmtMonthYear, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter, streakPickStatusText, TIER_INFO, nflWeekLabel, isNflPlayoffContest, tiebreakerGameFor } from './lib/format';
 import {
   leaderboardDisplayName,
   rankFromPoints,
@@ -557,6 +558,7 @@ export default function App() {
   const [groupStreakPicksGrid, setGroupStreakPicksGrid] = useState<GroupStreakPicksGrid | null>(null);
   const [isGroupPicksLoading, setIsGroupPicksLoading] = useState(false);
   const [contestLeaderboards, setContestLeaderboards] = useState<Record<string, LeaderboardRow[]>>({});
+  const [weeklyWinners, setWeeklyWinners] = useState<Record<string, WeeklyWinnersRow[]>>({});
   const [isContestLeaderboardsLoading, setIsContestLeaderboardsLoading] = useState(false);
   const [selectedWeek, setSelectedWeek] = useState<number | null>(null);
   const [topOneAggregateRows, setTopOneAggregateRows] = useState<TopOneAggregateRow[]>([]);
@@ -775,6 +777,12 @@ export default function App() {
   const tiebreakerPrompt = isNflPickemContest
     ? (selectedContest?.scoringConfig?.tiebreakers?.[String(activeWeek ?? 0)] ?? null)
     : (selectedContest?.scoringConfig?.tiebreaker?.prompt ?? null);
+  const tiebreakerGame = tiebreakerGameFor(tiebreakerPrompt, isNflPickemContest ? weekGames : games);
+  // A bracket's answer locks with the whole bracket, at its first game.
+  const isTiebreakerLocked =
+    selectedContest?.type === 'BRACKET_NCAAM'
+      ? games.some((game) => new Date(game.startTime).getTime() <= nowMs)
+      : tiebreakerGame !== null && new Date(tiebreakerGame.startTime).getTime() <= nowMs;
   const isOlympicBracketContest =
     selectedContest?.type === 'BRACKET_NCAAM' &&
     ((selectedContest.name.toLowerCase().includes('olympic') && selectedContest.name.toLowerCase().includes('hockey')) ||
@@ -1593,6 +1601,14 @@ export default function App() {
     setIsContestLeaderboardsLoading(true);
 
     api
+      .weeklyWinners(selectedLeaderboardContestId)
+      .then((data) => {
+        if (active) setWeeklyWinners((prev) => ({ ...prev, [selectedLeaderboardContestId]: data.weeks }));
+      })
+      // The leaderboard below still works without them.
+      .catch(() => {});
+
+    api
       .contestLeaderboard(authToken, selectedLeaderboardContestId)
       .then((data) => {
         if (!active) return;
@@ -2022,7 +2038,7 @@ export default function App() {
     if (!selectedContestId || isViewingContestParticipantEntry) return;
 
     const trimmed = tiebreakerGuess.trim();
-    if (trimmed === tiebreakerSavedRef.current) return;
+    if (trimmed === tiebreakerSavedRef.current || isTiebreakerLocked) return;
 
     const week = isNflPickemContest ? (activeWeek ?? 0) : 0;
 
@@ -2095,7 +2111,7 @@ export default function App() {
     }, 700);
 
     return () => window.clearTimeout(timer);
-  }, [tiebreakerGuess, tiebreakerPrompt, isUefaBracketContest, selectedContestId, isViewingContestParticipantEntry, isNflPickemContest, activeWeek, entryByContestId]);
+  }, [tiebreakerGuess, tiebreakerPrompt, isUefaBracketContest, selectedContestId, isViewingContestParticipantEntry, isNflPickemContest, activeWeek, entryByContestId, isTiebreakerLocked]);
 
   useEffect(() => {
     if (!isStraightPickemContest || savedPicks.length === 0) return;
@@ -3751,7 +3767,7 @@ export default function App() {
 
           <h3>The Top 1% Finishes Leaderboard</h3>
           <p>Once a contest wraps up, everyone's final score in it (total points, or best streak for Streak contests) is ranked against the rest of that contest's field. The top 1% of entrants earn a Top 1% Finish; the top 10% earn a Top 10% Finish. Both are tracked across every contest you've ever completed, not just one.</p>
-          <p><strong>{MIN_ENTRIES_FOR_TOP_FINISH}-entry minimum:</strong> a contest only counts toward Top 1% and Top 10% Finishes if at least {MIN_ENTRIES_FOR_TOP_FINISH} people entered it. Smaller contests still have their own leaderboard and winner.</p>
+          <p><strong>{MIN_ENTRIES_FOR_TOP_FINISH}-entry minimum:</strong> a contest only counts toward Top 1% and Top 10% Finishes if at least {MIN_ENTRIES_FOR_TOP_FINISH} people entered it and made at least one pick. Smaller contests still have their own leaderboard and winner.</p>
           <p>The "Top 1% Finishes (All Contests)" leaderboard, under Leaderboards, ranks every player by how many Top 1% Finishes they've racked up - ties are broken by Top 10% Finishes, then by who got there in fewer contests entered. It's the one leaderboard that spans your whole history on the site instead of a single contest.</p>
 
           <h3>Badges &amp; Tiers</h3>
@@ -3778,9 +3794,10 @@ export default function App() {
           <p>Pick a winner for every game in the current week.</p>
           <ul>
             <li>Base scoring awards 1 point for every correct pick, unless the contest uses confidence-points scoring (see below).</li>
-            <li>Confidence-points scoring: each pick is assigned a point value by the player. A correct pick scores that many points; an incorrect pick scores zero.</li>
+            <li>Confidence-points scoring: each pick is assigned a point value by the player. Use the numbers from 1 up to the number of games that week, each one once. A correct pick scores that many points; an incorrect pick scores zero.</li>
             <li>A pick only scores once its game has a final winner.</li>
-            <li>Each week's tiebreaker answer (the combined point total of a named game) is used to separate entries that are otherwise tied on points.</li>
+            <li>In NFL contests, whoever has the most points in a week wins that week. If players tie, the closest tiebreaker answer (the combined point total of a named game) wins it. If they're still tied, they share the win.</li>
+            <li>Tiebreaker answers lock when that game kicks off. They only decide weekly winners - they never change the contest standings.</li>
           </ul>
 
           <h3>Bracket</h3>
@@ -4923,7 +4940,7 @@ export default function App() {
                           <tbody>
                             {selectedUserStats.recentContests.map((row) => (
                               <tr key={row.contestId}>
-                                <td>{row.contestName}</td><td>{fmtDate(row.startsAt)}</td><td>{row.contestStatus}</td><td>{row.rank} of {row.totalEntries}</td><td>{row.percentile.toFixed(2)}%</td><td>{row.totalPoints}</td>
+                                <td>{row.contestName}</td><td>{fmtDate(row.startsAt)}</td><td>{row.contestStatus}</td><td>{row.rank} of {row.totalEntries}</td><td>{row.percentile.toFixed(2)}%</td><td>{row.contestType === 'STREAK' ? `${row.finishScore} streak` : row.totalPoints}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -5034,6 +5051,38 @@ export default function App() {
                 return (
                   <article className="card lift" key={contest.id}>
                     <div className="row between gap"><h3>{contest.name}</h3><span className="muted">{contest.status}</span></div>
+                    {(weeklyWinners[contest.id] ?? []).length > 0 ? (
+                      <details className="collapsibleCard weeklyWinners">
+                        <summary><h4>Weekly Winners</h4></summary>
+                        <div className="tableWrap">
+                          <table>
+                            <thead>
+                              <tr><th>Week</th><th>Winner</th><th>Points</th><th>Tiebreaker</th></tr>
+                            </thead>
+                            <tbody>
+                              {weeklyWinners[contest.id].map((week) => (
+                                <tr key={week.week}>
+                                  <td>{nflWeekLabel(week.week)}</td>
+                                  <td>
+                                    {week.winners.map((winner) => (
+                                      <div key={winner.userId}>
+                                        <button type="button" className="contestNameLink" onClick={() => void onOpenUserStats(winner.userId)}>{winner.displayName}</button>
+                                      </div>
+                                    ))}
+                                  </td>
+                                  <td>{week.winners[0].points}</td>
+                                  <td>
+                                    {week.decidedByTiebreaker
+                                      ? `Guessed ${[...new Set(week.winners.map((winner) => winner.tiebreakerGuess))].join(' and ')}, actual ${week.tiebreakerTotal}`
+                                      : '-'}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </details>
+                    ) : null}
                     {rows.length === 0 ? <p className="muted">No entries yet.</p> : contest.type === 'STREAK' ? (() => {
                       const sortKey = streakLeaderboardSort.key;
                       const sortDir = streakLeaderboardSort.dir;
@@ -6264,12 +6313,18 @@ export default function App() {
                         <input
                           value={tiebreakerGuess}
                           onChange={(e) => setTiebreakerGuess(e.target.value.replace(/[^0-9]/g, ''))}
-                          placeholder="Enter your answer"
+                          placeholder={isTiebreakerLocked ? 'No answer' : 'Enter your answer'}
                           inputMode="numeric"
-                          disabled={isViewingContestParticipantEntry}
+                          disabled={isViewingContestParticipantEntry || isTiebreakerLocked}
                         />
                       </div>
-                      <p className="muted tiebreakerHint">Saves automatically as you type.</p>
+                      <p className="muted tiebreakerHint">
+                        {isTiebreakerLocked
+                          ? 'Locked - this game has started.'
+                          : isNflPickemContest
+                            ? "Saves automatically as you type. If you tie for the most points this week, the closest answer wins the week."
+                            : 'Saves automatically as you type.'}
+                      </p>
                     </section>
                   ) : null}
 

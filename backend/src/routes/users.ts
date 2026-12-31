@@ -6,6 +6,7 @@ import { query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
 import { deleteAccount, previewAccountDeletion } from '../services/account-deletion.js';
 import { verifyPassword } from '../services/auth.js';
+import { entryHasPicksSql } from '../services/entry-rules.js';
 import { ensureUserShareColumns } from '../services/user-share.js';
 import { getTopOneLeaderboardRows, computeTiers, MIN_ENTRIES_FOR_TOP_FINISH } from '../services/top-one-leaderboard.js';
 import type { AuthenticatedRequest } from '../types.js';
@@ -22,6 +23,7 @@ type ContestEntryRow = {
   contestId: string;
   contestName: string;
   contestStatus: string;
+  contestType: string;
   startsAt: string;
   userId: string;
   totalPoints: number;
@@ -33,9 +35,11 @@ type ContestUserMetric = {
   contestId: string;
   contestName: string;
   contestStatus: string;
+  contestType: string;
   startsAt: string;
   year: number;
   totalPoints: number;
+  finishScore: number;
   rank: number;
   totalEntries: number;
   percentile: number;
@@ -44,11 +48,11 @@ type ContestUserMetric = {
   isTopTen: boolean;
 };
 
-function rankFromPoints(rows: Array<{ totalPoints: number }>, index: number): number {
+function rankFromFinishScore(rows: Array<{ finishScore: number }>, index: number): number {
   if (index === 0) return 1;
   let rank = 1;
   for (let i = 1; i <= index; i += 1) {
-    if (rows[i].totalPoints < rows[i - 1].totalPoints) {
+    if (rows[i].finishScore < rows[i - 1].finishScore) {
       rank = i + 1;
     }
   }
@@ -169,6 +173,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
     `select e.contest_id as "contestId",
             c.name as "contestName",
             c.status as "contestStatus",
+            c.type as "contestType",
             c.starts_at as "startsAt",
             e.user_id as "userId",
             e.total_points as "totalPoints",
@@ -176,6 +181,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
             e.submitted_at as "submittedAt"
      from entries e
      join contests c on c.id = e.contest_id
+     where ${entryHasPicksSql('e')}
      order by c.starts_at desc, e.contest_id asc, e.total_points desc, e.submitted_at asc nulls last`
   );
 
@@ -190,7 +196,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
 
   for (const rows of byContest.values()) {
     rows.sort((a, b) => {
-      if (b.totalPoints !== a.totalPoints) return b.totalPoints - a.totalPoints;
+      if (b.finishScore !== a.finishScore) return b.finishScore - a.finishScore;
 
       const aSubmitted = a.submittedAt ? Date.parse(a.submittedAt) : Number.POSITIVE_INFINITY;
       const bSubmitted = b.submittedAt ? Date.parse(b.submittedAt) : Number.POSITIVE_INFINITY;
@@ -207,7 +213,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
       const row = rows[i];
       if (row.userId !== targetUser.id) continue;
 
-      const rank = rankFromPoints(rows, i);
+      const rank = rankFromFinishScore(rows, i);
       const percentile = percentileFromRank(totalEntries, rank);
       const year = Number.isFinite(Date.parse(row.startsAt)) ? new Date(row.startsAt).getUTCFullYear() : 0;
 
@@ -215,13 +221,15 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
         contestId: row.contestId,
         contestName: row.contestName,
         contestStatus: row.contestStatus,
+        contestType: row.contestType,
         startsAt: row.startsAt,
         year,
         totalPoints: row.totalPoints,
+        finishScore: row.finishScore,
         rank,
         totalEntries,
         percentile,
-        isWin: rank === 1,
+        isWin: isComplete && rank === 1 && row.finishScore > 0,
         isTopOne: isComplete && Number(row.finishScore) >= topOneCutoff,
         isTopTen: isComplete && Number(row.finishScore) >= topTenCutoff
       });

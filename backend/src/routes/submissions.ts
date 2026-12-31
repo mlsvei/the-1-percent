@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { pool, query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
 import { refreshContestStatuses } from '../services/contest-status.js';
+import { bracketRoundForSlot } from '../services/entry-rules.js';
 import type { AuthenticatedRequest } from '../types.js';
 
 type Contest = {
@@ -12,6 +13,7 @@ type Contest = {
   status: 'DRAFT' | 'OPEN' | 'LOCKED' | 'COMPLETE';
   starts_at: string;
   lock_mode: 'PER_GAME' | 'FULL_BRACKET' | 'PER_ROUND';
+  scoring_config: Record<string, unknown> | null;
 };
 
 export const submissionsRouter = Router();
@@ -29,7 +31,8 @@ const submitPicksSchema = z.object({
 const bracketPickSchema = z.object({
   gameSlot: z.string().min(1),
   pickedTeam: z.string().min(1),
-  round: z.number().int().min(1)
+  // Sent by older pages; the round is worked out from gameSlot instead.
+  round: z.number().optional()
 });
 
 const submitBracketSchema = z.object({
@@ -38,7 +41,7 @@ const submitBracketSchema = z.object({
 
 async function getContest(contestId: string): Promise<Contest | null> {
   const contestResult = await query<Contest>(
-    'select id, type, status, starts_at, lock_mode from contests where id = $1',
+    'select id, type, status, starts_at, lock_mode, scoring_config from contests where id = $1',
     [contestId]
   );
   return contestResult.rows[0] ?? null;
@@ -50,6 +53,31 @@ async function getEntryIdForUser(contestId: string, userId: string): Promise<str
     [contestId, userId]
   );
   return entryResult.rows[0]?.id ?? null;
+}
+
+// In a week of 16 games you have the numbers 1 to 16 to hand out, each once.
+// Checks the week as it will stand after this submission, including the picks
+// already saved.
+export function confidencePointsProblem(
+  games: Array<{ id: string; week: number | null }>,
+  savedPicks: Array<{ gameId: string; confidencePoints: number | null }>,
+  newPicks: Array<{ gameId: string; confidencePoints?: number }>
+): string | null {
+  const weekByGame = new Map(games.map((game) => [game.id, game.week]));
+  const pointsByGame = new Map<string, number | null>(savedPicks.map((pick) => [pick.gameId, pick.confidencePoints]));
+  for (const pick of newPicks) pointsByGame.set(pick.gameId, pick.confidencePoints ?? null);
+
+  for (const week of new Set(newPicks.map((pick) => weekByGame.get(pick.gameId) ?? null))) {
+    const max = games.filter((game) => game.week === week).length;
+    const used = new Set<number>();
+    for (const [gameId, points] of pointsByGame) {
+      if (points == null || (weekByGame.get(gameId) ?? null) !== week) continue;
+      if (points > max) return `Confidence points can only go up to ${max}, one for each game.`;
+      if (used.has(points)) return `You used ${points} confidence points on more than one game. Use each number once.`;
+      used.add(points);
+    }
+  }
+  return null;
 }
 
 async function getContestLockStart(contestId: string, fallbackStart: string): Promise<Date> {
@@ -98,14 +126,6 @@ submissionsRouter.post('/contests/:contestId/picks', requireUser, async (req: Au
     return;
   }
 
-  const confidenceValues = parsed.data.picks
-    .map((pick) => pick.confidencePoints)
-    .filter((value): value is number => value !== undefined);
-  if (confidenceValues.length > 0 && new Set(confidenceValues).size !== confidenceValues.length) {
-    res.status(400).json({ error: 'confidencePoints must be unique when provided' });
-    return;
-  }
-
   const entryId = await getEntryIdForUser(req.params.contestId, req.userId!);
   if (!entryId) {
     res.status(409).json({ error: 'Create contest entry first at POST /api/contests/:contestId/entries' });
@@ -118,8 +138,9 @@ submissionsRouter.post('/contests/:contestId/picks', requireUser, async (req: Au
     home_team: string;
     away_team: string;
     start_time: string;
+    week: number | null;
   }>(
-    `select id, home_team, away_team, start_time
+    `select id, home_team, away_team, start_time, week
      from games
      where contest_id = $1`,
     [req.params.contestId]
@@ -162,9 +183,27 @@ submissionsRouter.post('/contests/:contestId/picks', requireUser, async (req: Au
     return;
   }
 
+  const pickem = contest.scoring_config?.pickem as { useConfidence?: unknown } | undefined;
+  const usesConfidence = pickem?.useConfidence === true;
+
   const client = await pool.connect();
   try {
     await client.query('begin');
+
+    if (usesConfidence) {
+      // Locked so two submissions at once can't each pass this check.
+      await client.query('select id from entries where id = $1 for update', [entryId]);
+      const savedResult = await client.query<{ gameId: string; confidencePoints: number | null }>(
+        'select game_id as "gameId", confidence_points as "confidencePoints" from picks where entry_id = $1',
+        [entryId]
+      );
+      const problem = confidencePointsProblem(gamesResult.rows, savedResult.rows, parsed.data.picks);
+      if (problem) {
+        await client.query('rollback');
+        res.status(400).json({ error: problem });
+        return;
+      }
+    }
 
     for (const pick of parsed.data.picks) {
       const game = gamesById.get(pick.gameId)!;
@@ -173,7 +212,7 @@ submissionsRouter.post('/contests/:contestId/picks', requireUser, async (req: Au
          values ($1, $2, $3, $4, $5, $6)
          on conflict (entry_id, game_id)
          do update set picked_winner = excluded.picked_winner, confidence_points = excluded.confidence_points`,
-        [randomUUID(), entryId, pick.gameId, pick.pickedWinner, pick.confidencePoints ?? null, game.start_time]
+        [randomUUID(), entryId, pick.gameId, pick.pickedWinner, usesConfidence ? (pick.confidencePoints ?? null) : null, game.start_time]
       );
     }
 
@@ -265,6 +304,12 @@ submissionsRouter.post(
       return;
     }
 
+    const unknownSlots = parsed.data.picks.filter((pick) => bracketRoundForSlot(pick.gameSlot) === null);
+    if (unknownSlots.length > 0) {
+      res.status(400).json({ error: 'Some picks are for games that are not in this bracket', gameSlots: unknownSlots.map((pick) => pick.gameSlot) });
+      return;
+    }
+
     const client = await pool.connect();
     try {
       await client.query('begin');
@@ -279,7 +324,7 @@ submissionsRouter.post(
            values ($1, $2, $3, $4, $5)
            on conflict (entry_id, game_slot)
            do update set picked_team = excluded.picked_team, round = excluded.round`,
-          [randomUUID(), entryId, pick.gameSlot, pick.pickedTeam, pick.round]
+          [randomUUID(), entryId, pick.gameSlot, pick.pickedTeam, bracketRoundForSlot(pick.gameSlot)]
         );
       }
 

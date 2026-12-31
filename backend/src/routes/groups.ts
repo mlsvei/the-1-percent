@@ -3,6 +3,7 @@ import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
+import { tiebreakerGameFor } from '../services/weekly-winners.js';
 import { effectiveWeekFor } from './entries.js';
 import { hasGameLikelyStarted, buildStreakLeaderboardPickStatus, type StreakLeaderboardActivePickRow } from '../services/streak.js';
 import { ensureGroupRemovalsTable, isRemovedFromGroup } from '../services/group-removals.js';
@@ -574,7 +575,10 @@ groupsRouter.get('/groups/:groupId/picks-grid', requireUser, async (req: Authent
     week = parsedWeek;
   }
 
-  const contestResult = await query<{ type: string }>('select type from contests where id = $1', [contestId]);
+  const contestResult = await query<{ type: string; scoringConfig: { tiebreakers?: Record<string, string> } | null }>(
+    'select type, scoring_config as "scoringConfig" from contests where id = $1',
+    [contestId]
+  );
   const contest = contestResult.rows[0];
   if (!contest) {
     res.status(404).json({ error: 'Contest not found' });
@@ -690,8 +694,9 @@ groupsRouter.get('/groups/:groupId/picks-grid', requireUser, async (req: Authent
     week: number | null;
     winner: string | null;
     status: string;
+    startTime: string;
   }>(
-    'select id, contest_id as "contestId", week, winner, status from games where contest_id = $1',
+    'select id, contest_id as "contestId", week, winner, status, start_time as "startTime" from games where contest_id = $1',
     [contestId]
   );
   const weeks = Array.from(
@@ -779,10 +784,9 @@ groupsRouter.get('/groups/:groupId/picks-grid', requireUser, async (req: Authent
       )
     : { rows: [] as Array<{ entryId: string; prompt: string; answer: string; numericGuess: number | null }> };
   const tiebreakersByEntryId = new Map(tiebreakersResult.rows.map((row) => [row.entryId, row]));
-  // The tiebreaker question is about the week's last game (e.g. Monday Night
-  // Football) - never reveal another entrant's guess until that game has
-  // actually started, same as their picks. You can always see your own.
-  const tiebreakerGame = games[games.length - 1];
+  // Never reveal another entrant's tiebreaker guess until the game it's about
+  // has actually started, same as their picks. You can always see your own.
+  const tiebreakerGame = tiebreakerGameFor(contest.scoringConfig?.tiebreakers?.[String(week ?? 0)], games);
   const isTiebreakerGameLocked = tiebreakerGame ? lockedGameIds.has(tiebreakerGame.id) : false;
 
   const rows = Array.from(rowsByUser.values())

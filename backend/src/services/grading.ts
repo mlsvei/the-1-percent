@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { pool, query } from '../db.js';
-import { gradeOpenStreakProps } from './streak.js';
+import { gradeOpenStreakProps, isPermanentlyVoidGameStatus } from './streak.js';
 
 type ContestRow = {
   id: string;
@@ -301,6 +301,7 @@ async function gradeStreakContest(contest: ContestRow): Promise<{ contestId: str
     pickedWinner: string;
     propId: string | null;
     winner: string | null;
+    gameStatus: string;
     sport: string;
     favoriteTeam: string | null;
     propStatus: string | null;
@@ -309,7 +310,7 @@ async function gradeStreakContest(contest: ContestRow): Promise<{ contestId: str
     bestStreak: number;
   }>(
     `select sp.id as "pickId", sp.entry_id as "entryId", sp.picked_winner as "pickedWinner", sp.prop_id as "propId",
-            g.winner, g.sport, g.favorite_team as "favoriteTeam", p.status as "propStatus", p.result_key as "propResultKey",
+            g.winner, g.status as "gameStatus", g.sport, g.favorite_team as "favoriteTeam", p.status as "propStatus", p.result_key as "propResultKey",
             e.current_streak as "currentStreak", e.best_streak as "bestStreak"
        from streak_picks sp
        join games g on g.id = sp.game_id
@@ -321,7 +322,7 @@ async function gradeStreakContest(contest: ContestRow): Promise<{ contestId: str
           (sp.prop_id is null and g.winner is not null)
           or (
             sp.prop_id is null and g.winner is null
-            and (g.status ilike '%final%' or g.status ilike 'FT%' or g.status ilike '%postpon%' or g.status ilike '%cancel%')
+            and (g.status ilike '%final%' or g.status ilike 'FT%' or g.status ilike '%postpon%' or g.status ilike '%cancel%' or g.status ilike '%abandon%')
           )
           or (sp.prop_id is not null and p.status in ('GRADED','VOID'))
         )`,
@@ -340,7 +341,8 @@ async function gradeStreakContest(contest: ContestRow): Promise<{ contestId: str
       continue;
     }
 
-    if (!row.propId && row.winner == null && !(row.sport === 'SOCCER' && row.favoriteTeam)) {
+    const isSoccerDraw = row.sport === 'SOCCER' && Boolean(row.favoriteTeam) && !isPermanentlyVoidGameStatus(row.gameStatus);
+    if (!row.propId && row.winner == null && !isSoccerDraw) {
       // A true push - the game finished with no winner (a tie, or a soccer
       // draw with no known favorite to apply the win/loss rule to), or it
       // was postponed/canceled and will never finish. Not the user's fault
@@ -354,7 +356,7 @@ async function gradeStreakContest(contest: ContestRow): Promise<{ contestId: str
     let won: boolean;
     if (row.propId) {
       won = row.pickedWinner === row.propResultKey;
-    } else if (row.winner == null && row.sport === 'SOCCER' && row.favoriteTeam) {
+    } else if (row.winner == null && isSoccerDraw) {
       // Soccer draw: the favorite needed an outright win (so this is a loss
       // for a favorite pick), while the underdog survives a tie (a win).
       won = row.pickedWinner !== row.favoriteTeam;

@@ -11,6 +11,9 @@ import { requireContestCreator } from '../middleware/require-contest-creator.js'
 import { requireUser } from '../middleware/require-user.js';
 import { ensureContestShareColumns, generateUniqueSlug, isValidSlug } from '../services/contest-share.js';
 import { getTopOneLeaderboardRows, computeTiers } from '../services/top-one-leaderboard.js';
+import { entryHasPicksSql } from '../services/entry-rules.js';
+import { getWeeklyWinners } from '../services/weekly-winners.js';
+import { ensureEntryTiebreakersTable } from './entries.js';
 import type { AuthenticatedRequest } from '../types.js';
 
 export const contestsRouter = Router();
@@ -398,10 +401,9 @@ contestsRouter.get('/contests/admin', requireUser, requireContestCreator, async 
             end as "lockAt",
             coalesce(max(g.start_time), c.starts_at) as "endAt",
             min(g.start_time) filter (where g.start_time > now()) as "nextGameLockAt",
-            count(distinct e.id)::int as "entryCount"
+            (select count(*)::int from entries e where e.contest_id = c.id and ${entryHasPicksSql('e')}) as "entryCount"
      from contests c
      left join games g on g.contest_id = c.id
-     left join entries e on e.contest_id = c.id
      group by c.id, c.name, c.type, c.season, c.starts_at, c.lock_mode, c.status, c.scoring_config, c.slug, c.description
      order by c.starts_at asc`
   );
@@ -503,10 +505,9 @@ contestsRouter.get('/contests/by-slug/:slug', async (req, res) => {
             end as "lockAt",
             coalesce(max(g.start_time), c.starts_at) as "endAt",
             min(g.start_time) filter (where g.start_time > now()) as "nextGameLockAt",
-            count(distinct e.id)::int as "entryCount"
+            (select count(*)::int from entries e where e.contest_id = c.id and ${entryHasPicksSql('e')}) as "entryCount"
      from contests c
      left join games g on g.contest_id = c.id
-     left join entries e on e.contest_id = c.id
      where c.slug = $1
      group by c.id, c.name, c.type, c.season, c.starts_at, c.lock_mode, c.status, c.scoring_config, c.slug, c.description`,
     [req.params.slug]
@@ -543,10 +544,9 @@ contestsRouter.get('/contests', async (_req, res) => {
             end as "lockAt",
             coalesce(max(g.start_time), c.starts_at) as "endAt",
             min(g.start_time) filter (where g.start_time > now()) as "nextGameLockAt",
-            count(distinct e.id)::int as "entryCount"
+            (select count(*)::int from entries e where e.contest_id = c.id and ${entryHasPicksSql('e')}) as "entryCount"
      from contests c
      left join games g on g.contest_id = c.id
-     left join entries e on e.contest_id = c.id
      where c.status <> 'DRAFT'
      group by c.id, c.name, c.type, c.season, c.starts_at, c.lock_mode, c.status, c.scoring_config, c.slug, c.description
      order by c.starts_at asc`
@@ -570,6 +570,22 @@ contestsRouter.get('/contests/:contestId/games', async (req, res) => {
   );
 
   res.json({ contestId: req.params.contestId, games: result.rows });
+});
+
+contestsRouter.get('/contests/:contestId/weekly-winners', async (req, res) => {
+  const contestResult = await query<{ type: string; scoringConfig: { tiebreakers?: Record<string, unknown> } | null }>(
+    'select type, scoring_config as "scoringConfig" from contests where id = $1',
+    [req.params.contestId]
+  );
+  const contest = contestResult.rows[0];
+  if (!contest) {
+    res.status(404).json({ error: 'Contest not found' });
+    return;
+  }
+
+  await ensureEntryTiebreakersTable();
+  const weeks = contest.type === 'PICKEM_NFL' ? await getWeeklyWinners(req.params.contestId, contest.scoringConfig?.tiebreakers ?? {}) : [];
+  res.json({ contestId: req.params.contestId, weeks });
 });
 
 contestsRouter.get('/contests/:contestId/leaderboard', async (req, res) => {
@@ -617,7 +633,7 @@ contestsRouter.get('/contests/:contestId/leaderboard', async (req, res) => {
        left join streak_picks sp on sp.entry_id = e.id and sp.status = 'ACTIVE'
        left join games g on g.id = sp.game_id
        left join streak_props p on p.id = sp.prop_id
-       where e.contest_id = $1
+       where e.contest_id = $1 and ${entryHasPicksSql('e')}
        order by e.best_streak desc, e.current_streak desc, e.submitted_at asc nulls last`,
       [req.params.contestId]
     );
@@ -653,7 +669,7 @@ contestsRouter.get('/contests/:contestId/leaderboard', async (req, res) => {
        from picks
        group by entry_id
      ) pc on pc.entry_id = e.id
-     where e.contest_id = $1
+     where e.contest_id = $1 and ${entryHasPicksSql('e')}
      order by e.total_points desc, e.submitted_at asc nulls last`,
     [req.params.contestId]
   );

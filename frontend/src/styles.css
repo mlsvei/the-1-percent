@@ -1722,6 +1722,25 @@ td {
 }
 
 
+.weeklyWinners {
+  margin: 8px 0 16px;
+}
+
+/* Four short columns fit a phone without scrolling sideways. */
+.weeklyWinners table {
+  min-width: 0;
+}
+
+.weeklyWinners th,
+.weeklyWinners td {
+  padding: 8px;
+  font-size: 0.85rem;
+}
+
+.weeklyWinners td:last-child {
+  white-space: normal;
+}
+
 .topOneMinimumNote {
   margin: 4px 0 14px;
   font-size: 0.85rem;

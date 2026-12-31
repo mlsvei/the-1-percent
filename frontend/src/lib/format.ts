@@ -1,4 +1,4 @@
-import type { Contest, LeaderboardRow, TierKey } from '../api';
+import type { Contest, Game, LeaderboardRow, TierKey } from '../api';
 
 export type ContestSportFilter = 'ALL' | 'Basketball' | 'Olympics' | 'Football' | 'Hockey' | 'Baseball' | 'Soccer';
 
@@ -82,6 +82,18 @@ export function hasGameActuallyStarted(status: string, startTime: string, nowMs:
     return false;
   }
   return true;
+}
+
+// The game a tiebreaker question is about: the one whose two teams it names,
+// else the last game listed. Its kickoff locks the answer. Mirrors the
+// backend's tiebreakerGameFor (weekly-winners.ts).
+export function tiebreakerGameFor(prompt: string | null, games: Game[]): Game | null {
+  if (!prompt || games.length === 0) return null;
+  const text = prompt.toLowerCase();
+  const nickname = (team: string) => (team.trim().split(/\s+/).pop() ?? '').toLowerCase();
+  const named = games.filter((game) => text.includes(nickname(game.homeTeam)) && text.includes(nickname(game.awayTeam)));
+  if (named.length === 1) return named[0];
+  return [...games].sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime))[games.length - 1];
 }
 
 export function streakPickStatusText(row: Pick<LeaderboardRow, 'pickStatus' | 'activePick'>): string {

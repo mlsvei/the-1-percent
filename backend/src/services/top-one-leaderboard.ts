@@ -1,4 +1,5 @@
 import { query } from '../db.js';
+import { entryHasPicksSql } from './entry-rules.js';
 
 export type TopOneLeaderboardRow = {
   userId: string;
@@ -34,7 +35,7 @@ export async function getTopOneLeaderboardRows(): Promise<TopOneLeaderboardRow[]
               case when c.type = 'STREAK' then e.best_streak else e.total_points end as score
        from entries e
        join contests c on c.id = e.contest_id
-       where c.status = 'COMPLETE'
+       where c.status = 'COMPLETE' and ${entryHasPicksSql('e')}
      ),
      ordered as (
        select contest_id, user_id, score, submitted_at,
@@ -87,6 +88,7 @@ export async function getTopOneLeaderboardRows(): Promise<TopOneLeaderboardRow[]
      entered as (
        select e.user_id, count(distinct e.contest_id)::int as contests_entered
        from entries e
+       where ${entryHasPicksSql('e')}
        group by e.user_id
      ),
      qualifying as (

@@ -4,25 +4,21 @@ import { z } from 'zod';
 import { query } from '../db.js';
 import { refreshContestStatuses } from '../services/contest-status.js';
 import { ensureStreakSchema, hasGameLikelyStarted } from '../services/streak.js';
+import { tiebreakerGameFor } from '../services/weekly-winners.js';
 import { requireUser } from '../middleware/require-user.js';
 import type { AuthenticatedRequest } from '../types.js';
 
 export const entriesRouter = Router();
 
-const createEntrySchema = z.object({
-  submittedAt: z.string().datetime().optional()
-});
-
 const entryTiebreakerSchema = z.object({
   week: z.number().int().min(0).default(0),
   prompt: z.string().min(1),
-  answer: z.string().min(1),
-  numericGuess: z.number().int().nullable().optional()
+  answer: z.string().trim().regex(/^\d{1,6}$/, 'Enter a whole number for the tiebreaker.')
 });
 
 let tiebreakersTableEnsured = false;
 
-async function ensureEntryTiebreakersTable() {
+export async function ensureEntryTiebreakersTable() {
   if (tiebreakersTableEnsured) return;
 
   await query(`
@@ -58,26 +54,49 @@ export function isFinalGameStatus(status: string): boolean {
   return /final|complete/i.test(status);
 }
 
-export type GameRow = { id: string; contestId: string; week: number | null; winner: string | null; status: string };
+export type GameRow = { id: string; contestId: string; week: number | null; winner: string | null; status: string; startTime: string };
 
 export function effectiveWeekFor(games: GameRow[]): number | null {
   const weeks = games.map((g) => g.week).filter((w): w is number => w != null);
   if (weeks.length === 0) return null;
 
+  // A game that started long ago but never got a result doesn't hold the week
+  // back. Keep in sync with effectiveWeek in frontend/src/App.tsx.
+  const stillGoingSince = Date.now() - 12 * 60 * 60 * 1000;
   const incompleteWeeks = games
-    .filter((g) => g.week != null && g.winner == null && !isFinalGameStatus(g.status))
+    .filter((g) => g.week != null && g.winner == null && !isFinalGameStatus(g.status) && new Date(g.startTime).getTime() > stillGoingSince)
     .map((g) => g.week as number);
 
   if (incompleteWeeks.length > 0) return Math.min(...incompleteWeeks);
   return Math.max(...weeks);
 }
 
+const TIEBREAKER_LOCKED_MESSAGE = 'The tiebreaker is locked because its game has started';
+
+// A tiebreaker answer locks when the game it asks about kicks off - or, for a
+// bracket, when the whole bracket locks.
+async function isTiebreakerLocked(contestId: string, week: number): Promise<boolean> {
+  const contestResult = await query<{
+    type: string;
+    scoringConfig: { tiebreakers?: Record<string, string>; tiebreaker?: { prompt?: string } } | null;
+  }>('select type, scoring_config as "scoringConfig" from contests where id = $1', [contestId]);
+  const contest = contestResult.rows[0];
+  if (!contest) return true;
+
+  const gamesResult = await query<{ homeTeam: string; awayTeam: string; startTime: string }>(
+    `select home_team as "homeTeam", away_team as "awayTeam", start_time as "startTime"
+       from games where contest_id = $1 and ($2::int = 0 or week = $2::int)
+      order by start_time asc`,
+    [contestId, week]
+  );
+  const games = gamesResult.rows;
+  const prompt = week > 0 ? contest.scoringConfig?.tiebreakers?.[String(week)] : contest.scoringConfig?.tiebreaker?.prompt;
+  const game = contest.type === 'BRACKET_NCAAM' ? games[0] : tiebreakerGameFor(prompt, games);
+  return game != null && new Date(game.startTime).getTime() <= Date.now();
+}
+
 entriesRouter.post('/contests/:contestId/entries', requireUser, async (req: AuthenticatedRequest, res) => {
-  const parsed = createEntrySchema.safeParse(req.body ?? {});
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.flatten() });
-    return;
-  }
+  await refreshContestStatuses(req.params.contestId);
 
   const contestResult = await query('select id, status from contests where id = $1', [req.params.contestId]);
   if (!contestResult.rows[0]) {
@@ -101,8 +120,13 @@ entriesRouter.post('/contests/:contestId/entries', requireUser, async (req: Auth
     return;
   }
 
+  if (contestStatus !== 'OPEN') {
+    res.status(409).json({ error: 'This contest is closed to new entries' });
+    return;
+  }
+
   const entryId = randomUUID();
-  const submittedAt = parsed.data.submittedAt ?? new Date().toISOString();
+  const submittedAt = new Date().toISOString();
 
   await query(
     'insert into entries (id, contest_id, user_id, submitted_at) values ($1, $2, $3, $4)',
@@ -154,7 +178,7 @@ entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, 
 
   const [gamesResult, picksResult, bracketPicksResult, tiebreakerResult, activeStreakPicksResult] = await Promise.all([
     query<GameRow>(
-      'select id, contest_id as "contestId", week, winner, status from games where contest_id = any($1)',
+      'select id, contest_id as "contestId", week, winner, status, start_time as "startTime" from games where contest_id = any($1)',
       [contestIds]
     ),
     query<{ entryId: string; gameId: string }>(
@@ -506,16 +530,23 @@ entriesRouter.post('/contests/:contestId/entries/:entryId/tiebreaker', requireUs
     return;
   }
 
+  if (await isTiebreakerLocked(req.params.contestId, parsed.data.week)) {
+    res.status(423).json({ error: TIEBREAKER_LOCKED_MESSAGE });
+    return;
+  }
+
+  const numericGuess = Number(parsed.data.answer);
+
   await ensureEntryTiebreakersTable();
   await query(
     `insert into entry_tiebreakers (entry_id, week, prompt, answer, numeric_guess, updated_at)
      values ($1, $2, $3, $4, $5, now())
      on conflict (entry_id, week)
      do update set prompt = excluded.prompt, answer = excluded.answer, numeric_guess = excluded.numeric_guess, updated_at = now()`,
-    [req.params.entryId, parsed.data.week, parsed.data.prompt, parsed.data.answer, parsed.data.numericGuess ?? null]
+    [req.params.entryId, parsed.data.week, parsed.data.prompt, parsed.data.answer, numericGuess]
   );
 
-  res.status(201).json({ entryId: req.params.entryId, tiebreaker: parsed.data });
+  res.status(201).json({ entryId: req.params.entryId, tiebreaker: { ...parsed.data, numericGuess } });
 });
 
 entriesRouter.delete('/contests/:contestId/entries/:entryId/tiebreaker', requireUser, async (req: AuthenticatedRequest, res) => {
@@ -529,6 +560,10 @@ entriesRouter.delete('/contests/:contestId/entries/:entryId/tiebreaker', require
   }
 
   const week = Number(req.query.week ?? 0) || 0;
+  if (await isTiebreakerLocked(req.params.contestId, week)) {
+    res.status(423).json({ error: TIEBREAKER_LOCKED_MESSAGE });
+    return;
+  }
 
   await ensureEntryTiebreakersTable();
   await query('delete from entry_tiebreakers where entry_id = $1 and week = $2', [req.params.entryId, week]);

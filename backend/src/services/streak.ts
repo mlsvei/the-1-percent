@@ -85,7 +85,12 @@ export async function ensureStreakSchema() {
 // tied to a game in this state should be forfeited/voided outright rather
 // than left waiting for a Final that's never coming.
 export function isPermanentlyVoidGameStatus(status: string): boolean {
-  return /postpon|cancel/i.test(status);
+  return /postpon/i.test(status) || isCanceledGameStatus(status);
+}
+
+// Unlike a postponed game, one in this state won't be rescheduled either.
+export function isCanceledGameStatus(status: string): boolean {
+  return /cancel|abandon/i.test(status);
 }
 
 // A game whose status still reads as pre-game/delayed, or postponed/

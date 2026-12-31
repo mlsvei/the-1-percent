@@ -386,6 +386,13 @@ export type ParticipantContestEntry = {
   tiebreakers?: EntryTiebreaker[];
 };
 
+export type WeeklyWinnersRow = {
+  week: number;
+  tiebreakerTotal: number | null;
+  decidedByTiebreaker: boolean;
+  winners: Array<{ userId: string; displayName: string; points: number; tiebreakerGuess: number | null }>;
+};
+
 export type UserStatsYearRow = {
   year: number;
   contestsEntered: number;
@@ -407,9 +414,11 @@ export type UserStatsContestRow = {
   contestId: string;
   contestName: string;
   contestStatus: string;
+  contestType: string;
   startsAt: string;
   year: number;
   totalPoints: number;
+  finishScore: number;
   rank: number;
   totalEntries: number;
   percentile: number;
@@ -609,6 +618,10 @@ export const api = {
       contestStatus: string;
       leaderboard: LeaderboardRow[];
     }>(`/contests/${contestId}/leaderboard`, {}, userId);
+  },
+
+  async weeklyWinners(contestId: string) {
+    return request<{ contestId: string; weeks: WeeklyWinnersRow[] }>(`/contests/${contestId}/weekly-winners`);
   },
 
   async topOneLeaderboard(userId: string) {

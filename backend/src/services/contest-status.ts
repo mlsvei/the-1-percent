@@ -1,5 +1,6 @@
 import { query } from '../db.js';
 import { NFL_SUPER_BOWL_WEEK } from '../integrations/espn.js';
+import { isCanceledGameStatus, isPermanentlyVoidGameStatus } from './streak.js';
 
 type ContestStatus = 'DRAFT' | 'OPEN' | 'LOCKED' | 'COMPLETE';
 
@@ -140,11 +141,17 @@ export async function refreshContestStatuses(contestId?: string): Promise<void> 
     let effectiveFinalCount = contest.final_count;
 
     if (effectiveFinalCount < contest.game_count) {
-      const statusRows = await query<{ status: string | null }>(
-        'select status from games where contest_id = $1',
+      // A canceled game will never have a result, so it mustn't keep the
+      // contest from finishing. A postponed one still might be played, except
+      // that Streak has already voided every pick on it.
+      const isOver = contest.type === 'STREAK' ? isPermanentlyVoidGameStatus : isCanceledGameStatus;
+      const statusRows = await query<{ status: string | null; winner: string | null }>(
+        'select status, winner from games where contest_id = $1',
         [contest.id]
       );
-      effectiveFinalCount = statusRows.rows.filter((row) => isFinalLikeStatus(row.status)).length;
+      effectiveFinalCount = statusRows.rows.filter(
+        (row) => row.winner !== null || isFinalLikeStatus(row.status) || isOver(row.status ?? '')
+      ).length;
     }
 
     const next = nextContestStatus({ ...contest, final_count: effectiveFinalCount }, now);
