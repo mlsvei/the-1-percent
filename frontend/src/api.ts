@@ -28,7 +28,27 @@ function errorMessage(error: ApiError['error'], status: number): string {
   return status >= 500 ? 'Something went wrong on our end. Please try again in a moment.' : 'Something went wrong. Please try again.';
 }
 
+// Tracks saves (picks, tiebreakers, ...), so a background score refresh can
+// tell when its answer may already be out of date.
+let savesInProgress = 0;
+let lastSaveAt = 0;
+
+export function savedSince(time: number): boolean {
+  return savesInProgress > 0 || lastSaveAt >= time;
+}
+
 async function request<T>(path: string, options: RequestInit = {}, authToken?: string): Promise<T> {
+  if (!options.method || options.method === 'GET') return send<T>(path, options, authToken);
+  savesInProgress += 1;
+  try {
+    return await send<T>(path, options, authToken);
+  } finally {
+    savesInProgress -= 1;
+    lastSaveAt = Date.now();
+  }
+}
+
+async function send<T>(path: string, options: RequestInit, authToken?: string): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string> | undefined)

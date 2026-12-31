@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
-  ApiRequestError,
+  ApiRequestError, savedSince,
   Contest,
   Entry,
   Game,
@@ -226,6 +226,13 @@ function formatCountdownParts(deltaMs: number): string {
     return `${hours}h ${String(minutes).padStart(2, '0')}m ${String(seconds).padStart(2, '0')}s`;
   }
   return `${minutes}m ${String(seconds).padStart(2, '0')}s`;
+}
+
+const LIVE_REFRESH_MS = 60 * 1000;
+
+// Returns the old value when nothing changed, so the page isn't redrawn.
+function keepIfSame<T>(prev: T, next: T): T {
+  return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
 }
 
 function LiveCountdown({ targetIso }: { targetIso: string }) {
@@ -2126,6 +2133,150 @@ export default function App() {
       return next;
     });
   }, [isStraightPickemContest, savedPicks, games]);
+
+  // Keeps scores, results and standings current while a page is open, without
+  // the visitor refreshing. Runs quietly: no loading text, and a failed try is
+  // simply repeated a minute later.
+  const refreshContext = [
+    userId, activeTopPage, selectedContestId, selectedLeaderboardContestId, selectedGroupId, selectedGroupContestId,
+    groupViewMode, groupPicksWeek, groupStreakPicksGrid?.date, isGamesLoading, isSavedLoading, isStreakLoading
+  ].join('|');
+  const refreshContextRef = useRef(refreshContext);
+  refreshContextRef.current = refreshContext;
+  const lastLiveGameAtRef = useRef(0);
+
+  async function loadLiveUpdate(isReturning: boolean): Promise<(() => void) | null> {
+    if (activeTopPage === 'contest' && selectedContestId) {
+      if (isGamesLoading || isSavedLoading) return null;
+      const now = Date.now();
+      const hasLiveGame = games.some((game) => {
+        const startMs = new Date(game.startTime).getTime();
+        return !game.winner && !/final|complete|cancel|postpone/i.test(game.status) && startMs <= now && now - startMs < 12 * 60 * 60 * 1000;
+      });
+      if (hasLiveGame) lastLiveGameAtRef.current = now;
+      // Continues a little past the last final score: points are added just after.
+      if (!isReturning && now - lastLiveGameAtRef.current > 5 * 60 * 1000) return null;
+
+      const contestId = selectedContestId;
+      const ownEntryId = authToken && !contestViewEntry ? selectedEntry?.id : undefined;
+      const isBracket = selectedContest?.type === 'BRACKET_NCAAM';
+      const [gamesData, leaderboardData, entryData, picksData, bracketData, propsData, streakData] = await Promise.all([
+        api.contestGames(contestId),
+        authToken ? api.contestLeaderboard(authToken, contestId) : null,
+        authToken ? api.entriesMe(authToken) : null,
+        ownEntryId && !isBracket && !isStreakContest ? api.getPicks(authToken, contestId, ownEntryId) : null,
+        ownEntryId && isBracket ? api.getBracket(authToken, contestId, ownEntryId) : null,
+        isStreakContest ? api.streakProps(contestId) : null,
+        isStreakContest && authToken ? api.getMyStreakPick(authToken, contestId) : null
+      ]);
+
+      return () => {
+        // Stay on the week being watched when its last game ends.
+        if (isNflPickemContest && effectiveWeek != null) setSelectedWeek((prev) => prev ?? effectiveWeek);
+        setGames((prev) => keepIfSame(prev, gamesData.games));
+        if (leaderboardData) setContestLeaderboards((prev) => keepIfSame(prev, { ...prev, [contestId]: leaderboardData.leaderboard }));
+        if (entryData) setEntries((prev) => keepIfSame(prev, entryData.entries));
+        // Only the results: the picks themselves stay as they are on screen.
+        if (picksData) {
+          setSavedPicks((prev) =>
+            keepIfSame(prev, prev.map((pick) => ({
+              ...pick,
+              ...picksData.picks.find((fresh) => fresh.gameId === pick.gameId && fresh.pickedWinner === pick.pickedWinner)
+            })))
+          );
+        }
+        if (bracketData) {
+          setSavedBracket((prev) =>
+            keepIfSame(prev, prev.map((pick) => ({
+              ...pick,
+              ...bracketData.picks.find((fresh) => fresh.gameSlot === pick.gameSlot && fresh.pickedTeam === pick.pickedTeam)
+            })))
+          );
+        }
+        if (propsData) setStreakProps((prev) => keepIfSame(prev, propsData.props));
+        if (streakData) setStreakState((prev) => keepIfSame(prev, streakData));
+      };
+    }
+
+    const isStillPlaying = (contestId: string) => contests.some((contest) => contest.id === contestId && contest.status !== 'COMPLETE');
+
+    if (activeTopPage === 'leaderboards' && isStillPlaying(selectedLeaderboardContestId)) {
+      const contestId = selectedLeaderboardContestId;
+      const [leaderboardData, winnersData] = await Promise.all([api.contestLeaderboard(authToken, contestId), api.weeklyWinners(contestId)]);
+      return () => {
+        setContestLeaderboards((prev) => keepIfSame(prev, { ...prev, [contestId]: leaderboardData.leaderboard }));
+        setWeeklyWinners((prev) => keepIfSame(prev, { ...prev, [contestId]: winnersData.weeks }));
+      };
+    }
+
+    if (activeTopPage === 'group-detail' && authToken && selectedGroupId && isStillPlaying(selectedGroupContestId)) {
+      const [leaderboardData, picksGrid, streakGrid] = await Promise.all([
+        api.groupLeaderboard(authToken, selectedGroupId, selectedGroupContestId),
+        groupViewMode === 'picks' && groupPicksGrid
+          ? api.groupPicksGrid(authToken, selectedGroupId, selectedGroupContestId, groupPicksWeek)
+          : null,
+        groupViewMode === 'picks' && groupStreakPicksGrid
+          ? api.groupStreakPicksGrid(authToken, selectedGroupId, selectedGroupContestId, groupStreakPicksGrid.date)
+          : null
+      ]);
+      return () => {
+        setLeaderboardRows((prev) => keepIfSame(prev, leaderboardData.leaderboard));
+        if (picksGrid) setGroupPicksGrid((prev) => keepIfSame(prev, picksGrid));
+        if (streakGrid) setGroupStreakPicksGrid((prev) => keepIfSame(prev, streakGrid));
+      };
+    }
+
+    if (activeTopPage === 'entries' && authToken) {
+      const entryData = await api.entriesMe(authToken);
+      return () => setEntries((prev) => keepIfSame(prev, entryData.entries));
+    }
+
+    return null;
+  }
+
+  const loadLiveUpdateRef = useRef(loadLiveUpdate);
+  loadLiveUpdateRef.current = loadLiveUpdate;
+
+  useEffect(() => {
+    let isRunning = false;
+    let hiddenAt = document.hidden ? Date.now() : 0;
+
+    const refresh = async (isReturning: boolean) => {
+      // Never compete with a pick being saved, or one saved moments ago.
+      if (isRunning || document.hidden || savedSince(Date.now() - 5000)) return;
+      isRunning = true;
+      const startedAt = Date.now();
+      const context = refreshContextRef.current;
+      try {
+        const apply = await loadLiveUpdateRef.current(isReturning);
+        // Dropped if the visitor moved on or saved something meanwhile.
+        if (apply && context === refreshContextRef.current && !savedSince(startedAt)) apply();
+      } catch {
+        // Tried again on the next round.
+      } finally {
+        isRunning = false;
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        hiddenAt = Date.now();
+        return;
+      }
+      const awayMs = hiddenAt ? Date.now() - hiddenAt : 0;
+      hiddenAt = 0;
+      // Back after hours away: show the current week, not the one left open.
+      if (awayMs > 6 * 60 * 60 * 1000) setSelectedWeek(null);
+      if (awayMs > 30 * 1000) void refresh(true);
+    };
+
+    const timer = window.setInterval(() => void refresh(false), LIVE_REFRESH_MS);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
 
   function completeSignIn(auth: { token: string; user: { id: string; displayName: string; email: string } }, successMessage: string) {
     localStorage.setItem(AUTH_TOKEN_KEY, auth.token);
