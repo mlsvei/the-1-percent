@@ -3172,7 +3172,7 @@ export default function App() {
 
     const season = Number(newContestSeason);
     if (!newContestName.trim() || !Number.isInteger(season) || season < 2020 || !newContestStartsAt) {
-      setError('Enter a valid contest name, season, and start date/time.');
+      setError('Enter a valid contest name, year, and start date/time.');
       return;
     }
 
@@ -4001,6 +4001,7 @@ export default function App() {
           <h3>The Top 1% Finishes Leaderboard</h3>
           <p>Once a contest wraps up, everyone's final score in it (total points, or best streak for Streak contests) is ranked against the rest of that contest's field. The top 1% of entrants earn a Top 1% Finish; the top 10% earn a Top 10% Finish. Both are tracked across every contest you've ever completed, not just one.</p>
           <p><strong>{MIN_ENTRIES_FOR_TOP_FINISH}-entry minimum:</strong> a contest only counts toward Top 1% and Top 10% Finishes if at least {MIN_ENTRIES_FOR_TOP_FINISH} people entered it and made at least one pick. Smaller contests still have their own leaderboard and winner.</p>
+          <p><strong>Which year a contest counts toward:</strong> the year it ends in, which is the year at the end of its name. An NFL contest that starts in November and ends in January counts toward the new year.</p>
           <p>The "Top 1% Finishes (All Contests)" leaderboard, under Leaderboards, ranks every player by how many Top 1% Finishes they've racked up - ties are broken by Top 10% Finishes, then by who got there in fewer contests entered. It's the one leaderboard that spans your whole history on the site instead of a single contest.</p>
 
           <h3>Badges &amp; Tiers</h3>
@@ -5657,7 +5658,7 @@ export default function App() {
                     <input
                       value={newContestSeason}
                       onChange={(e) => setNewContestSeason(e.target.value)}
-                      placeholder="Season (e.g. 2026)"
+                      placeholder="Year it counts toward - the year it ends (e.g. 2027)"
                       inputMode="numeric"
                     />
                     <input

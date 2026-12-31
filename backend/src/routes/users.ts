@@ -22,6 +22,8 @@ const createUserSchema = z.object({
 });
 
 type ContestEntryRow = {
+  // The year the contest counts toward in yearly stats: the one it ends in.
+  season: number;
   contestId: string;
   contestName: string;
   contestStatus: string;
@@ -187,6 +189,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
             c.status as "contestStatus",
             c.type as "contestType",
             c.starts_at as "startsAt",
+            c.season,
             e.user_id as "userId",
             e.total_points as "totalPoints",
             case when c.type = 'STREAK' then e.best_streak else e.total_points end as "finishScore",
@@ -228,7 +231,6 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
 
       const rank = rankFromScore(rows, i);
       const percentile = percentileFromRank(totalEntries, rank);
-      const year = Number.isFinite(Date.parse(row.startsAt)) ? new Date(row.startsAt).getUTCFullYear() : 0;
 
       targetResults.push({
         contestId: row.contestId,
@@ -236,7 +238,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
         contestStatus: row.contestStatus,
         contestType: row.contestType,
         startsAt: row.startsAt,
-        year,
+        year: row.season,
         totalPoints: row.totalPoints,
         finishScore: row.finishScore,
         rank,
