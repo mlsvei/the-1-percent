@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { query } from '../db.js';
 import { refreshContestStatuses } from '../services/contest-status.js';
 import { ensureStreakSchema, hasGameLikelyStarted } from '../services/streak.js';
+import { ensureContestShareColumns } from '../services/contest-share.js';
 import { hasOverallTiebreaker } from '../services/overall-tiebreaker.js';
 import { tiebreakerGameFor } from '../services/weekly-winners.js';
 import { requireUser } from '../middleware/require-user.js';
@@ -139,6 +140,7 @@ entriesRouter.post('/contests/:contestId/entries', requireUser, async (req: Auth
 });
 
 entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, res) => {
+  await ensureContestShareColumns();
   await ensureEntryTiebreakersTable();
   await ensureStreakSchema();
 
@@ -164,7 +166,7 @@ entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, 
             c.scoring_config as "scoringConfig"
      from entries e
      join contests c on c.id = e.contest_id
-     where e.user_id = $1
+     where e.user_id = $1 and not c.hidden
      order by e.submitted_at desc`,
     [req.userId]
   );

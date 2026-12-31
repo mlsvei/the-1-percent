@@ -1,23 +1,26 @@
 import { query } from '../db.js';
 
-let backfilled = false;
+let ensured = false;
 
 export async function ensureContestShareColumns() {
+  if (ensured) return;
+
+  // A hidden contest is left out of every contest, entry and group list, for
+  // everyone. Its entries and results are kept and still count in stats.
   await query(
     `alter table contests
        add column if not exists slug text unique,
        add column if not exists description text,
-       add column if not exists go_live_on date`
+       add column if not exists go_live_on date,
+       add column if not exists hidden boolean not null default false`
   );
-
-  if (backfilled) return;
-  backfilled = true;
 
   const missing = await query<{ id: string; name: string }>('select id, name from contests where slug is null');
   for (const row of missing.rows) {
     const slug = await generateUniqueSlug(row.name);
     await query('update contests set slug = $2 where id = $1', [row.id, slug]);
   }
+  ensured = true;
 }
 
 export function slugify(name: string): string {

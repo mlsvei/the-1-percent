@@ -4,6 +4,7 @@ import { createRouter } from '../services/async-router.js';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
+import { ensureContestShareColumns } from '../services/contest-share.js';
 import { hasOverallTiebreaker, tiebreakerNudgeSql } from '../services/overall-tiebreaker.js';
 import { tiebreakerGameFor } from '../services/weekly-winners.js';
 import { effectiveWeekFor } from './entries.js';
@@ -108,6 +109,7 @@ groupsRouter.get('/groups', requireUser, async (req: AuthenticatedRequest, res) 
     }
   }
 
+  await ensureContestShareColumns();
   const result = await query(
     `select g.id, g.name, g.visibility, g.join_code as "joinCode", gm.role,
             g.owner_user_id as "ownerUserId", g.created_at as "createdAt",
@@ -116,6 +118,7 @@ groupsRouter.get('/groups', requireUser, async (req: AuthenticatedRequest, res) 
      from group_members gm
      join groups g on g.id = gm.group_id
      join group_contests gc on gc.group_id = g.id
+     join contests c on c.id = gc.contest_id and not c.hidden
      where gm.user_id = $1 and ($2::uuid is null or gc.contest_id = $2::uuid)
      order by g.created_at desc`,
     [req.userId, contestIdParam ?? null]

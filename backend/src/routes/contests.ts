@@ -421,6 +421,7 @@ contestsRouter.get('/contests/admin', requireUser, requireContestCreator, async 
             (select count(*)::int from entries e where e.contest_id = c.id and ${entryHasPicksSql('e')}) as "entryCount"
      from contests c
      left join games g on g.contest_id = c.id
+     where not c.hidden
      group by c.id, c.name, c.type, c.season, c.starts_at, c.lock_mode, c.status, c.scoring_config, c.slug, c.description
      order by c.starts_at asc`
   );
@@ -542,7 +543,7 @@ contestsRouter.get('/contests/by-slug/:slug', async (req, res) => {
             (select count(*)::int from entries e where e.contest_id = c.id and ${entryHasPicksSql('e')}) as "entryCount"
      from contests c
      left join games g on g.contest_id = c.id
-     where c.slug = $1 and c.status <> 'DRAFT'
+     where c.slug = $1 and c.status <> 'DRAFT' and not c.hidden
      group by c.id, c.name, c.type, c.season, c.starts_at, c.lock_mode, c.status, c.scoring_config, c.slug, c.description`,
     [req.params.slug]
   );
@@ -581,7 +582,7 @@ contestsRouter.get('/contests', async (_req, res) => {
             (select count(*)::int from entries e where e.contest_id = c.id and ${entryHasPicksSql('e')}) as "entryCount"
      from contests c
      left join games g on g.contest_id = c.id
-     where c.status <> 'DRAFT'
+     where c.status <> 'DRAFT' and not c.hidden
      group by c.id, c.name, c.type, c.season, c.starts_at, c.lock_mode, c.status, c.scoring_config, c.slug, c.description
      order by c.starts_at asc`
   );
@@ -591,7 +592,7 @@ contestsRouter.get('/contests', async (_req, res) => {
   const upcoming = await query(
     `select name, type, to_char(go_live_on, 'YYYY-MM-DD') as "goLiveOn"
        from contests
-      where status = 'DRAFT' and go_live_on is not null
+      where status = 'DRAFT' and go_live_on is not null and not hidden
       order by go_live_on asc, name asc`
   );
 
