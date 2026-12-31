@@ -4058,7 +4058,7 @@ export default function App() {
               <p>These rules apply to every contest. How a contest is scored, when its picks lock and how ties are broken are in that contest's own rules, listed below.</p>
 
               <h3>Who can play</h3>
-              <p>Every contest is free to enter, open to people 18 and older, and played for fun. There are no prizes.</p>
+              <p>Every contest is free to enter, open to people 18 and older, and played for fun. There are no prizes (yet).</p>
 
               <h3>Picks and results</h3>
               <ul>
