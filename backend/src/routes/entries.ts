@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { query } from '../db.js';
 import { refreshContestStatuses } from '../services/contest-status.js';
 import { ensureStreakSchema, hasGameLikelyStarted } from '../services/streak.js';
+import { hasOverallTiebreaker } from '../services/overall-tiebreaker.js';
 import { tiebreakerGameFor } from '../services/weekly-winners.js';
 import { requireUser } from '../middleware/require-user.js';
 import type { AuthenticatedRequest } from '../types.js';
@@ -74,7 +75,7 @@ export function effectiveWeekFor(games: GameRow[]): number | null {
 const TIEBREAKER_LOCKED_MESSAGE = 'The tiebreaker is locked because its game has started';
 
 // A tiebreaker answer locks when the game it asks about kicks off - or, for a
-// bracket, when the whole bracket locks.
+// bracket or an overall tiebreaker, at the contest's first game.
 async function isTiebreakerLocked(contestId: string, week: number): Promise<boolean> {
   const contestResult = await query<{
     type: string;
@@ -82,16 +83,17 @@ async function isTiebreakerLocked(contestId: string, week: number): Promise<bool
   }>('select type, scoring_config as "scoringConfig" from contests where id = $1', [contestId]);
   const contest = contestResult.rows[0];
   if (!contest) return true;
+  const isOverall = hasOverallTiebreaker(contest);
 
   const gamesResult = await query<{ homeTeam: string; awayTeam: string; startTime: string }>(
     `select home_team as "homeTeam", away_team as "awayTeam", start_time as "startTime"
        from games where contest_id = $1 and ($2::int = 0 or week = $2::int)
       order by start_time asc`,
-    [contestId, week]
+    [contestId, isOverall ? 0 : week]
   );
   const games = gamesResult.rows;
   const prompt = week > 0 ? contest.scoringConfig?.tiebreakers?.[String(week)] : contest.scoringConfig?.tiebreaker?.prompt;
-  const game = contest.type === 'BRACKET_NCAAM' ? games[0] : tiebreakerGameFor(prompt, games);
+  const game = contest.type === 'BRACKET_NCAAM' || isOverall ? games[0] : tiebreakerGameFor(prompt, games);
   return game != null && new Date(game.startTime).getTime() <= Date.now();
 }
 
@@ -235,9 +237,13 @@ entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, 
     const scoringConfig = entry.scoringConfig ?? {};
     const tiebreakersMap = (scoringConfig as { tiebreakers?: Record<string, unknown> }).tiebreakers;
     const legacyPrompt = (scoringConfig as { tiebreaker?: { prompt?: unknown } }).tiebreaker?.prompt;
-    const tiebreakerWeek = effectiveWeek ?? 0;
+    const isOverall = hasOverallTiebreaker({ type: entry.contestType, scoringConfig: entry.scoringConfig });
+    const tiebreakerWeek = isOverall ? 0 : effectiveWeek ?? 0;
 
+    // Someone who joins after an overall tiebreaker has locked can't answer it,
+    // so it doesn't leave their picks looking unfinished.
     const tiebreakerRequired =
+      (isOverall && !games.some((game) => new Date(game.startTime).getTime() <= Date.now())) ||
       (tiebreakersMap && typeof tiebreakersMap === 'object' && Boolean(tiebreakersMap[String(tiebreakerWeek)])) ||
       (effectiveWeek == null && Boolean(legacyPrompt));
 
@@ -277,8 +283,9 @@ entriesRouter.get('/contests/:contestId/users/:targetUserId/entry', requireUser,
     id: string;
     type: 'PICKEM_NFL' | 'PICKEM_NBA' | 'PICKEM_NHL' | 'BRACKET_NCAAM' | 'STREAK';
     status: 'DRAFT' | 'OPEN' | 'LOCKED' | 'COMPLETE';
+    scoringConfig: Record<string, unknown> | null;
   }>(
-    'select id, type, status from contests where id = $1',
+    'select id, type, status, scoring_config as "scoringConfig" from contests where id = $1',
     [req.params.contestId]
   );
   const contest = contestResult.rows[0];
@@ -295,7 +302,8 @@ entriesRouter.get('/contests/:contestId/users/:targetUserId/entry', requireUser,
     res.status(403).json({ error: 'Participant entries become visible after contest lock.' });
     return;
   }
-  const revealTiebreaker = isOwnEntry || isContestLocked;
+  const revealTiebreaker =
+    isOwnEntry || isContestLocked || (hasOverallTiebreaker(contest) && (await isTiebreakerLocked(req.params.contestId, 0)));
 
   const entryResult = await query<{
     id: string;

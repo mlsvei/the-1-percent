@@ -9,11 +9,17 @@ export function leaderboardDisplayName(row: LeaderboardRow): string {
   return row.displayName;
 }
 
-export function rankFromPoints(rows: Array<{ totalPoints: number }>, index: number): number {
+type PointsRow = { totalPoints: number; rankScore?: number };
+
+// What a row is ranked on: its points, with a finished contest's overall
+// tiebreaker applied when it has one.
+const standing = (row: PointsRow) => row.rankScore ?? row.totalPoints;
+
+export function rankFromPoints(rows: PointsRow[], index: number): number {
   if (index === 0) return 1;
   let rank = 1;
   for (let i = 1; i <= index; i += 1) {
-    if (rows[i].totalPoints < rows[i - 1].totalPoints) {
+    if (standing(rows[i]) < standing(rows[i - 1])) {
       rank = i + 1;
     }
   }
@@ -21,7 +27,7 @@ export function rankFromPoints(rows: Array<{ totalPoints: number }>, index: numb
 }
 
 
-export function rankForUserByPoints(rows: Array<{ userId: string; totalPoints: number }>, rowUserId: string): number | null {
+export function rankForUserByPoints(rows: Array<PointsRow & { userId: string }>, rowUserId: string): number | null {
   const index = rows.findIndex((row) => row.userId.trim().toLowerCase() === rowUserId.trim().toLowerCase());
   if (index < 0) return null;
   return rankFromPoints(rows, index);
@@ -33,15 +39,15 @@ export function percentileFromRank(totalEntries: number, rank: number): number {
   return Math.max(0, Math.min(100, percentile));
 }
 
-export function topOneCutoffPoints(rows: Array<{ totalPoints: number }>): number {
+export function topOneCutoffPoints(rows: PointsRow[]): number {
   if (rows.length < MIN_ENTRIES_FOR_TOP_FINISH) return Number.POSITIVE_INFINITY;
   const topCount = Math.max(1, Math.ceil(rows.length * 0.01));
-  return rows[Math.min(rows.length - 1, topCount - 1)].totalPoints;
+  return standing(rows[Math.min(rows.length - 1, topCount - 1)]);
 }
 
-export function isTopOnePercentEntry(rows: Array<{ totalPoints: number }>, row: { totalPoints: number }): boolean {
+export function isTopOnePercentEntry(rows: PointsRow[], row: PointsRow): boolean {
   const cutoff = topOneCutoffPoints(rows);
-  return row.totalPoints >= cutoff;
+  return standing(row) >= cutoff;
 }
 
 // Generic versions of the above, parameterized by whichever metric a row is

@@ -1,5 +1,6 @@
 import { query } from '../db.js';
 import { entryHasPicksSql } from './entry-rules.js';
+import { tiebreakerNudgeSql } from './overall-tiebreaker.js';
 
 export type TopOneLeaderboardRow = {
   userId: string;
@@ -32,7 +33,7 @@ export async function getTopOneLeaderboardRows(): Promise<TopOneLeaderboardRow[]
   const rows = await query<TopOneLeaderboardRow>(
     `with entry_scores as (
        select e.id, e.contest_id, e.user_id, e.submitted_at,
-              case when c.type = 'STREAK' then e.best_streak else e.total_points end as score
+              (case when c.type = 'STREAK' then e.best_streak else e.total_points end) - ${tiebreakerNudgeSql('e', 'c')} as score
        from entries e
        join contests c on c.id = e.contest_id
        where c.status = 'COMPLETE' and ${entryHasPicksSql('e')}

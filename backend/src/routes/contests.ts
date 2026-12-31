@@ -12,6 +12,7 @@ import { requireUser } from '../middleware/require-user.js';
 import { ensureContestShareColumns, generateUniqueSlug, isValidSlug } from '../services/contest-share.js';
 import { getTopOneLeaderboardRows, computeTiers } from '../services/top-one-leaderboard.js';
 import { entryHasPicksSql } from '../services/entry-rules.js';
+import { combinedPointsSql, hasOverallTiebreaker, tiebreakerNudgeSql } from '../services/overall-tiebreaker.js';
 import { getWeeklyWinners } from '../services/weekly-winners.js';
 import { ensureEntryTiebreakersTable } from './entries.js';
 import type { AuthenticatedRequest } from '../types.js';
@@ -591,8 +592,8 @@ contestsRouter.get('/contests/:contestId/weekly-winners', async (req, res) => {
 contestsRouter.get('/contests/:contestId/leaderboard', async (req, res) => {
   await refreshContestStatuses(req.params.contestId);
 
-  const contestResult = await query<{ id: string; name: string; type: string; status: string }>(
-    'select id, name, type, status from contests where id = $1',
+  const contestResult = await query<{ id: string; name: string; type: string; status: string; scoringConfig: Record<string, unknown> | null }>(
+    'select id, name, type, status, scoring_config as "scoringConfig" from contests where id = $1',
     [req.params.contestId]
   );
   const contest = contestResult.rows[0];
@@ -650,17 +651,25 @@ contestsRouter.get('/contests/:contestId/leaderboard', async (req, res) => {
     return;
   }
 
+  await ensureEntryTiebreakersTable();
+  const isDecidedByTiebreaker = contest.status === 'COMPLETE' && hasOverallTiebreaker(contest);
   const rows = await query<{
     userId: string;
     displayName: string;
     totalPoints: number;
+    rankScore: number;
     submittedAt: string | null;
     wins: number;
     losses: number;
+    tiebreakerGuess: number | null;
   }>(
     `select e.user_id as "userId", u.display_name as "displayName", e.total_points as "totalPoints", e.submitted_at as "submittedAt",
-            coalesce(pc.wins, 0) as wins, coalesce(pc.losses, 0) as losses
+            e.total_points - ${tiebreakerNudgeSql('e', 'c')} as "rankScore",
+            coalesce(pc.wins, 0) as wins, coalesce(pc.losses, 0) as losses,
+            tbg.numeric_guess as "tiebreakerGuess"
      from entries e
+     join contests c on c.id = e.contest_id
+     left join entry_tiebreakers tbg on $2::boolean and tbg.entry_id = e.id and tbg.week = 0
      join users u on u.id = e.user_id
      left join (
        select entry_id,
@@ -670,15 +679,18 @@ contestsRouter.get('/contests/:contestId/leaderboard', async (req, res) => {
        group by entry_id
      ) pc on pc.entry_id = e.id
      where e.contest_id = $1 and ${entryHasPicksSql('e')}
-     order by e.total_points desc, e.submitted_at asc nulls last`,
-    [req.params.contestId]
+     order by "rankScore" desc, e.submitted_at asc nulls last`,
+    [req.params.contestId, isDecidedByTiebreaker]
   );
+  const tiebreakerTotal = isDecidedByTiebreaker
+    ? (await query<{ total: number }>(`select ${combinedPointsSql('$1::uuid')} as total`, [req.params.contestId])).rows[0].total
+    : null;
 
   res.json({
     contestId: req.params.contestId,
     contestName: contest.name,
     contestStatus: contest.status,
-    leaderboard: rows.rows
+    leaderboard: isDecidedByTiebreaker ? rows.rows.map((row) => ({ ...row, tiebreakerTotal })) : rows.rows
   });
 });
 

@@ -8,6 +8,7 @@ import { deleteAccount, previewAccountDeletion } from '../services/account-delet
 import { forgetCachedPassword, verifyPassword } from '../services/auth.js';
 import { AttemptLimiter, sendTooManyAttempts } from '../services/rate-limit.js';
 import { entryHasPicksSql } from '../services/entry-rules.js';
+import { tiebreakerNudgeSql } from '../services/overall-tiebreaker.js';
 import { ensureUserShareColumns } from '../services/user-share.js';
 import { getTopOneLeaderboardRows, computeTiers, MIN_ENTRIES_FOR_TOP_FINISH } from '../services/top-one-leaderboard.js';
 import type { AuthenticatedRequest } from '../types.js';
@@ -29,6 +30,7 @@ type ContestEntryRow = {
   userId: string;
   totalPoints: number;
   finishScore: number;
+  rankScore: number;
   submittedAt: string | null;
 };
 
@@ -49,11 +51,12 @@ type ContestUserMetric = {
   isTopTen: boolean;
 };
 
-function rankFromFinishScore(rows: Array<{ finishScore: number }>, index: number): number {
+// rankScore is finishScore with any overall tiebreaker applied.
+function rankFromScore(rows: Array<{ rankScore: number }>, index: number): number {
   if (index === 0) return 1;
   let rank = 1;
   for (let i = 1; i <= index; i += 1) {
-    if (rows[i].finishScore < rows[i - 1].finishScore) {
+    if (rows[i].rankScore < rows[i - 1].rankScore) {
       rank = i + 1;
     }
   }
@@ -66,10 +69,10 @@ function percentileFromRank(totalEntries: number, rank: number): number {
   return Math.max(0, Math.min(100, percentile));
 }
 
-// Lowest finishScore that still lands in the top `fraction` of a contest.
+// Lowest rankScore that still lands in the top `fraction` of a contest.
 function finishCutoff(rows: ContestEntryRow[], fraction: number): number {
   if (rows.length < MIN_ENTRIES_FOR_TOP_FINISH) return Number.POSITIVE_INFINITY;
-  const scores = rows.map((row) => Number(row.finishScore)).sort((a, b) => b - a);
+  const scores = rows.map((row) => Number(row.rankScore)).sort((a, b) => b - a);
   return scores[Math.max(1, Math.ceil(scores.length * fraction)) - 1];
 }
 
@@ -187,6 +190,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
             e.user_id as "userId",
             e.total_points as "totalPoints",
             case when c.type = 'STREAK' then e.best_streak else e.total_points end as "finishScore",
+            (case when c.type = 'STREAK' then e.best_streak else e.total_points end) - ${tiebreakerNudgeSql('e', 'c')} as "rankScore",
             e.submitted_at as "submittedAt"
      from entries e
      join contests c on c.id = e.contest_id
@@ -205,7 +209,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
 
   for (const rows of byContest.values()) {
     rows.sort((a, b) => {
-      if (b.finishScore !== a.finishScore) return b.finishScore - a.finishScore;
+      if (b.rankScore !== a.rankScore) return b.rankScore - a.rankScore;
 
       const aSubmitted = a.submittedAt ? Date.parse(a.submittedAt) : Number.POSITIVE_INFINITY;
       const bSubmitted = b.submittedAt ? Date.parse(b.submittedAt) : Number.POSITIVE_INFINITY;
@@ -222,7 +226,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
       const row = rows[i];
       if (row.userId !== targetUser.id) continue;
 
-      const rank = rankFromFinishScore(rows, i);
+      const rank = rankFromScore(rows, i);
       const percentile = percentileFromRank(totalEntries, rank);
       const year = Number.isFinite(Date.parse(row.startsAt)) ? new Date(row.startsAt).getUTCFullYear() : 0;
 
@@ -239,8 +243,8 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
         totalEntries,
         percentile,
         isWin: isComplete && rank === 1 && row.finishScore > 0,
-        isTopOne: isComplete && Number(row.finishScore) >= topOneCutoff,
-        isTopTen: isComplete && Number(row.finishScore) >= topTenCutoff
+        isTopOne: isComplete && Number(row.rankScore) >= topOneCutoff,
+        isTopTen: isComplete && Number(row.rankScore) >= topTenCutoff
       });
     }
   }

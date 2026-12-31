@@ -44,7 +44,7 @@ import {
 import { renderBracketTeamIcon, renderUefaTeamIcon } from './lib/bracketIcons';
 import { MarchRegionView, MARCH_MADNESS_SEEDS, NCAAB_CONFERENCE_TEAMS } from './lib/marchMadness';
 import { nbaLogoUrl, nhlLogoUrl, nflLogoUrl } from './lib/teamAssets';
-import { ContestSportFilter, fmtDate, fmtDateEastern, fmtMonthYear, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter, streakPickStatusText, TIER_INFO, nflWeekLabel, isNflPlayoffContest, tiebreakerGameFor } from './lib/format';
+import { ContestSportFilter, fmtDate, fmtDateEastern, fmtMonthYear, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter, streakPickStatusText, TIER_INFO, nflWeekLabel, isNflPlayoffContest, NFL_PLAYOFF_ROUNDS, NFL_PLAYOFF_TIEBREAKER_PROMPT, hasOverallTiebreaker, tiebreakerGameFor } from './lib/format';
 import {
   leaderboardDisplayName,
   rankFromPoints,
@@ -716,14 +716,18 @@ export default function App() {
   const isPickemContest = selectedContest?.type === 'PICKEM_NFL' || selectedContest?.type === 'PICKEM_NBA' || selectedContest?.type === 'PICKEM_NHL';
   const isStreakContest = selectedContest?.type === 'STREAK';
   const isNflPickemContest = selectedContest?.type === 'PICKEM_NFL';
+  const isPlayoffContest = selectedContest ? isNflPlayoffContest(selectedContest) : false;
+  const isOverallTiebreaker = selectedContest ? hasOverallTiebreaker(selectedContest) : false;
   const contestWeeks = useMemo(() => {
     if (!isNflPickemContest) return [];
+    // Every round gets a tab from the start, before its matchups are known.
+    if (isPlayoffContest) return NFL_PLAYOFF_ROUNDS;
     const weeks = new Set<number>();
     for (const game of games) {
       if (game.week != null) weeks.add(game.week);
     }
     return Array.from(weeks).sort((a, b) => a - b);
-  }, [isNflPickemContest, games]);
+  }, [isNflPickemContest, isPlayoffContest, games]);
   const effectiveWeek = useMemo(() => {
     if (contestWeeks.length === 0) return null;
     // The first week with a game still to come or being played. A game that
@@ -733,8 +737,12 @@ export default function App() {
       .filter((g) => g.week != null && g.winner == null && !/final|complete/i.test(g.status) && new Date(g.startTime).getTime() > stillGoingSince)
       .map((g) => g.week as number);
     if (currentWeeks.length > 0) return Math.min(...currentWeeks);
+    if (isPlayoffContest) {
+      // Between rounds: the latest round that has matchups.
+      return Math.max(contestWeeks[0], ...games.map((g) => g.week ?? 0));
+    }
     return Math.max(...contestWeeks);
-  }, [contestWeeks, games, nowMs]);
+  }, [contestWeeks, isPlayoffContest, games, nowMs]);
   const activeWeek = selectedWeek ?? effectiveWeek;
   const weekGames = useMemo(() => {
     if (!isNflPickemContest || activeWeek == null) return games;
@@ -797,13 +805,16 @@ export default function App() {
     return { ...base, pickedWinner: draft.streak!.pickedWinner };
   }, [authToken, selectedContestId, guestDrafts, games, streakProps]);
   const isStraightPickemContest = isPickemContest && selectedContest?.scoringConfig?.pickem?.useConfidence !== true;
-  const tiebreakerPrompt = isNflPickemContest
+  // The week a tiebreaker answer is saved under; 0 covers the whole contest.
+  const tiebreakerWeek = isNflPickemContest && !isOverallTiebreaker ? (activeWeek ?? 0) : 0;
+  const tiebreakerPrompt = isNflPickemContest && !isOverallTiebreaker
     ? (selectedContest?.scoringConfig?.tiebreakers?.[String(activeWeek ?? 0)] ?? null)
     : (selectedContest?.scoringConfig?.tiebreaker?.prompt ?? null);
   const tiebreakerGame = tiebreakerGameFor(tiebreakerPrompt, isNflPickemContest ? weekGames : games);
-  // A bracket's answer locks with the whole bracket, at its first game.
+  // A bracket's answer locks with the whole bracket, at its first game - and
+  // so does an overall tiebreaker.
   const isTiebreakerLocked =
-    selectedContest?.type === 'BRACKET_NCAAM'
+    selectedContest?.type === 'BRACKET_NCAAM' || isOverallTiebreaker
       ? games.some((game) => new Date(game.startTime).getTime() <= nowMs)
       : tiebreakerGame !== null && new Date(tiebreakerGame.startTime).getTime() <= nowMs;
   const isOlympicBracketContest =
@@ -1968,8 +1979,6 @@ export default function App() {
       };
     }
 
-    const tiebreakerWeek = isNflPickemContest ? (activeWeek ?? 0) : 0;
-
     if (contestViewEntry && contestViewEntry.contestId === selectedContestId) {
       const matchingTiebreaker =
         contestViewEntry.tiebreakers?.find((tb) => (tb.week ?? 0) === tiebreakerWeek) ?? contestViewEntry.tiebreaker;
@@ -2054,7 +2063,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [userId, selectedContestId, selectedContest?.type, selectedEntry?.id, contestViewEntry, isNflPickemContest, activeWeek]);
+  }, [userId, selectedContestId, selectedContest?.type, selectedEntry?.id, contestViewEntry, tiebreakerWeek]);
 
   useEffect(() => {
     if (!tiebreakerPrompt || isUefaBracketContest) return;
@@ -2063,7 +2072,7 @@ export default function App() {
     const trimmed = tiebreakerGuess.trim();
     if (trimmed === tiebreakerSavedRef.current || isTiebreakerLocked) return;
 
-    const week = isNflPickemContest ? (activeWeek ?? 0) : 0;
+    const week = tiebreakerWeek;
 
     if (!trimmed) {
       if (!tiebreakerSavedRef.current) return;
@@ -2134,7 +2143,7 @@ export default function App() {
     }, 700);
 
     return () => window.clearTimeout(timer);
-  }, [tiebreakerGuess, tiebreakerPrompt, isUefaBracketContest, selectedContestId, isViewingContestParticipantEntry, isNflPickemContest, activeWeek, entryByContestId, isTiebreakerLocked]);
+  }, [tiebreakerGuess, tiebreakerPrompt, isUefaBracketContest, selectedContestId, isViewingContestParticipantEntry, tiebreakerWeek, entryByContestId, isTiebreakerLocked]);
 
   useEffect(() => {
     if (!isStraightPickemContest || savedPicks.length === 0) return;
@@ -3150,7 +3159,12 @@ export default function App() {
         season,
         startsAt: startsAtIso,
         lockMode: 'PER_GAME',
-        scoringConfig: newContestType === 'PICKEM_NFL' ? { nfl: { phase: newContestNflPhase } } : {},
+        scoringConfig:
+          newContestType !== 'PICKEM_NFL'
+            ? {}
+            : newContestNflPhase === 'POSTSEASON'
+              ? { nfl: { phase: newContestNflPhase }, tiebreaker: { prompt: NFL_PLAYOFF_TIEBREAKER_PROMPT } }
+              : { nfl: { phase: newContestNflPhase } },
         groupIds: [],
         status: 'DRAFT'
       });
@@ -3987,8 +4001,9 @@ export default function App() {
             <li>Base scoring awards 1 point for every correct pick, unless the contest uses confidence-points scoring (see below).</li>
             <li>Confidence-points scoring: each pick is assigned a point value by the player. Use the numbers from 1 up to the number of games that week, each one once. A correct pick scores that many points; an incorrect pick scores zero.</li>
             <li>A pick only scores once its game has a final winner.</li>
-            <li>In NFL contests, whoever has the most points in a week wins that week. If players tie, the closest tiebreaker answer (the combined point total of a named game) wins it. If they're still tied, they share the win.</li>
+            <li>In regular season NFL contests, whoever has the most points in a week wins that week. If players tie, the closest tiebreaker answer (the combined point total of a named game) wins it. If they're still tied, they share the win.</li>
             <li>Tiebreaker answers lock when that game kicks off. They only decide weekly winners - they never change the contest standings.</li>
+            <li>NFL Playoffs contests work differently: there is one tiebreaker for the whole contest, the combined points scored in every playoff game from Wild Card through the Super Bowl, including overtime. Answers lock when the first playoff game kicks off. After the Super Bowl, players level on points are ranked by whose answer is closest, above or below. Anyone without an answer ranks behind those who gave one, and equal distances share the same rank. There's no tiebreaker for winning a single round, so ties there are shared.</li>
           </ul>
 
           <h3>Bracket</h3>
@@ -5244,11 +5259,11 @@ export default function App() {
                     <div className="row between gap"><h3>{contest.name}</h3><span className="muted">{contest.status}</span></div>
                     {(weeklyWinners[contest.id] ?? []).length > 0 ? (
                       <details className="collapsibleCard weeklyWinners">
-                        <summary><h4>Weekly Winners</h4></summary>
+                        <summary><h4>{isNflPlayoffContest(contest) ? 'Round Winners' : 'Weekly Winners'}</h4></summary>
                         <div className="tableWrap">
                           <table>
                             <thead>
-                              <tr><th>Week</th><th>Winner</th><th>Points</th><th>Tiebreaker</th></tr>
+                              <tr><th>{isNflPlayoffContest(contest) ? 'Round' : 'Week'}</th><th>Winner</th><th>Points</th>{isNflPlayoffContest(contest) ? null : <th>Tiebreaker</th>}</tr>
                             </thead>
                             <tbody>
                               {weeklyWinners[contest.id].map((week) => (
@@ -5262,11 +5277,13 @@ export default function App() {
                                     ))}
                                   </td>
                                   <td>{week.winners[0].points}</td>
-                                  <td>
-                                    {week.decidedByTiebreaker
-                                      ? `Guessed ${[...new Set(week.winners.map((winner) => winner.tiebreakerGuess))].join(' and ')}, actual ${week.tiebreakerTotal}`
-                                      : '-'}
-                                  </td>
+                                  {isNflPlayoffContest(contest) ? null : (
+                                    <td>
+                                      {week.decidedByTiebreaker
+                                        ? `Guessed ${[...new Set(week.winners.map((winner) => winner.tiebreakerGuess))].join(' and ')}, actual ${week.tiebreakerTotal}`
+                                        : '-'}
+                                    </td>
+                                  )}
                                 </tr>
                               ))}
                             </tbody>
@@ -5379,6 +5396,7 @@ export default function App() {
                                     />
                                   ) : null}
                                   <button type="button" className="secondary miniBtn" onClick={() => void onOpenUserStats(row.userId)}>Stats</button>
+                                  {row.tiebreakerTotal != null ? <span className="muted">Tiebreaker: {row.tiebreakerGuess ?? 'no answer'}</span> : null}
                                 </div>
                                 <div className="leaderboardMeta">
                                   {showRecord ? <span className="leaderboardRecord">{row.wins}-{row.losses}</span> : null}
@@ -5391,6 +5409,9 @@ export default function App() {
                       };
                       return (
                       <>
+                        {rows[0].tiebreakerTotal != null ? (
+                          <p className="muted">Total points in all playoff games: {rows[0].tiebreakerTotal}. Players level on points are ranked by the closest tiebreaker answer.</p>
+                        ) : null}
                         <div className="leaderboardScrollWrap">
                         <div className="leaderboardHeader">
                           <span>Rank</span>
@@ -6146,7 +6167,7 @@ export default function App() {
                     </div>
                   ) : null}
                   {isGamesLoading ? <p className="muted">Loading contest games...</p> : null}
-                  {!isGamesLoading && games.length === 0 ? <p className="muted">{selectedContest && isNflPlayoffContest(selectedContest) ? 'Playoff matchups will appear here as soon as the teams are set.' : 'No games loaded for this contest yet.'}</p> : null}
+                  {!isGamesLoading && (isPlayoffContest ? weekGames : games).length === 0 ? <p className="muted">{isPlayoffContest && activeWeek != null ? `${nflWeekLabel(activeWeek)} matchups will appear here as soon as the teams are set.` : 'No games loaded for this contest yet.'}</p> : null}
 
                   {!isGamesLoading && isMarchMadnessStandardContest ? (
                     <section className="uefaClassicBoard march64Board">
@@ -6511,7 +6532,9 @@ export default function App() {
                       </div>
                       <p className="muted tiebreakerHint">
                         {isTiebreakerLocked
-                          ? 'Locked - this game has started.'
+                          ? isOverallTiebreaker ? 'Locked - the first playoff game has started.' : 'Locked - this game has started.'
+                          : isOverallTiebreaker
+                            ? "Saves automatically as you type. You only answer this once, and it locks when the first playoff game starts. If you tie on points in the final standings, the closest answer ranks higher."
                           : isNflPickemContest
                             ? "Saves automatically as you type. If you tie for the most points this week, the closest answer wins the week."
                             : 'Saves automatically as you type.'}

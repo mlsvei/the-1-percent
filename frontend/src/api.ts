@@ -318,6 +318,10 @@ export type LeaderboardRow = {
   userId: string;
   displayName: string;
   totalPoints: number;
+  // totalPoints with a finished contest's overall tiebreaker applied.
+  rankScore?: number;
+  tiebreakerGuess?: number | null;
+  tiebreakerTotal?: number | null;
   submittedAt: string | null;
   wins: number;
   losses: number;

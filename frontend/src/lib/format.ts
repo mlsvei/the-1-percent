@@ -170,10 +170,20 @@ const NFL_PLAYOFF_ROUND_LABELS: Record<number, string> = {
   22: 'Super Bowl'
 };
 
+export const NFL_PLAYOFF_ROUNDS = Object.keys(NFL_PLAYOFF_ROUND_LABELS).map(Number);
+
 export function nflWeekLabel(week: number): string {
   return NFL_PLAYOFF_ROUND_LABELS[week] ?? `Week ${week}`;
 }
 
 export function isNflPlayoffContest(contest: Contest): boolean {
   return contest.type === 'PICKEM_NFL' && contest.scoringConfig?.nfl?.phase === 'POSTSEASON';
+}
+
+export const NFL_PLAYOFF_TIEBREAKER_PROMPT = 'How many total points will be scored in all of the playoff games combined, from Wild Card through the Super Bowl?';
+
+// One tiebreaker question for the whole contest, which orders players level on
+// points in the final standings. Mirrors the backend's overall-tiebreaker.ts.
+export function hasOverallTiebreaker(contest: Contest): boolean {
+  return isNflPlayoffContest(contest) && Boolean(contest.scoringConfig?.tiebreaker?.prompt);
 }

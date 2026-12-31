@@ -4,6 +4,7 @@ import { createRouter } from '../services/async-router.js';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { requireUser } from '../middleware/require-user.js';
+import { hasOverallTiebreaker, tiebreakerNudgeSql } from '../services/overall-tiebreaker.js';
 import { tiebreakerGameFor } from '../services/weekly-winners.js';
 import { effectiveWeekFor } from './entries.js';
 import { hasGameLikelyStarted, buildStreakLeaderboardPickStatus, type StreakLeaderboardActivePickRow } from '../services/streak.js';
@@ -532,14 +533,17 @@ groupsRouter.get('/groups/:groupId/leaderboard', requireUser, async (req: Authen
     userId: string;
     displayName: string;
     totalPoints: number;
+    rankScore: number;
     submittedAt: string | null;
   }>(
-    `select e.user_id as "userId", u.display_name as "displayName", e.total_points as "totalPoints", e.submitted_at as "submittedAt"
+    `select e.user_id as "userId", u.display_name as "displayName", e.total_points as "totalPoints", e.submitted_at as "submittedAt",
+            e.total_points - ${tiebreakerNudgeSql('e', 'c')} as "rankScore"
      from entries e
+     join contests c on c.id = e.contest_id
      join users u on u.id = e.user_id
      join group_members gm on gm.user_id = e.user_id
      where gm.group_id = $1 and e.contest_id = $2
-     order by e.total_points desc, e.submitted_at asc nulls last`,
+     order by "rankScore" desc, e.submitted_at asc nulls last`,
     [req.params.groupId, contestId]
   );
 
@@ -770,6 +774,7 @@ groupsRouter.get('/groups/:groupId/picks-grid', requireUser, async (req: Authent
     }
   }
 
+  const isOverallTiebreaker = hasOverallTiebreaker(contest);
   const entryIds = Array.from(rowsByUser.values()).map((row) => row.entryId);
   const tiebreakersResult = entryIds.length
     ? await query<{
@@ -781,14 +786,17 @@ groupsRouter.get('/groups/:groupId/picks-grid', requireUser, async (req: Authent
         `select entry_id as "entryId", prompt, answer, numeric_guess as "numericGuess"
            from entry_tiebreakers
           where week = $1 and entry_id = any($2::uuid[])`,
-        [week ?? 0, entryIds]
+        [isOverallTiebreaker ? 0 : week ?? 0, entryIds]
       )
     : { rows: [] as Array<{ entryId: string; prompt: string; answer: string; numericGuess: number | null }> };
   const tiebreakersByEntryId = new Map(tiebreakersResult.rows.map((row) => [row.entryId, row]));
   // Never reveal another entrant's tiebreaker guess until the game it's about
-  // has actually started, same as their picks. You can always see your own.
+  // has actually started (or the contest's first game, for an overall one),
+  // same as their picks. You can always see your own.
   const tiebreakerGame = tiebreakerGameFor(contest.scoringConfig?.tiebreakers?.[String(week ?? 0)], games);
-  const isTiebreakerGameLocked = tiebreakerGame ? lockedGameIds.has(tiebreakerGame.id) : false;
+  const isTiebreakerGameLocked = isOverallTiebreaker
+    ? allGamesResult.rows.some((game) => new Date(game.startTime).getTime() <= Date.now())
+    : tiebreakerGame ? lockedGameIds.has(tiebreakerGame.id) : false;
 
   const rows = Array.from(rowsByUser.values())
     .map((row) => ({
