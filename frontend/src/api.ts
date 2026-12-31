@@ -672,8 +672,9 @@ export const api = {
     return request<{ contestId: string; weeks: WeeklyWinnersRow[] }>(`/contests/${contestId}/weekly-winners`);
   },
 
-  async topOneLeaderboard(userId: string) {
-    return request<{ leaderboard: TopOneAggregateRow[] }>(`/leaderboards/top-one`, {}, userId);
+  async topOneLeaderboard(userId: string, year?: string) {
+    const query = year ? `?year=${encodeURIComponent(year)}` : '';
+    return request<{ leaderboard: TopOneAggregateRow[] }>(`/leaderboards/top-one${query}`, {}, userId);
   },
 
   async groups(userId: string, contestId?: string) {

@@ -29,7 +29,9 @@ export const MIN_ENTRIES_FOR_TOP_FINISH = 100;
 // product call was 1) since the point is to reward showing up.
 export const MIN_QUALIFYING_CONTESTS = 1;
 
-export async function getTopOneLeaderboardRows(): Promise<TopOneLeaderboardRow[]> {
+// Pass a year to count only that year's contests (a contest's year is its
+// `season`, the year it ends in); leave it out for all time.
+export async function getTopOneLeaderboardRows(year: number | null = null): Promise<TopOneLeaderboardRow[]> {
   const rows = await query<TopOneLeaderboardRow>(
     `with entry_scores as (
        select e.id, e.contest_id, e.user_id, e.submitted_at,
@@ -37,6 +39,7 @@ export async function getTopOneLeaderboardRows(): Promise<TopOneLeaderboardRow[]
        from entries e
        join contests c on c.id = e.contest_id
        where c.status = 'COMPLETE' and ${entryHasPicksSql('e')}
+         and ($2::int is null or c.season = $2::int)
      ),
      ordered as (
        select contest_id, user_id, score, submitted_at,
@@ -89,7 +92,9 @@ export async function getTopOneLeaderboardRows(): Promise<TopOneLeaderboardRow[]
      entered as (
        select e.user_id, count(distinct e.contest_id)::int as contests_entered
        from entries e
+       join contests c on c.id = e.contest_id
        where ${entryHasPicksSql('e')}
+         and ($2::int is null or c.season = $2::int)
        group by e.user_id
      ),
      qualifying as (
@@ -109,7 +114,7 @@ export async function getTopOneLeaderboardRows(): Promise<TopOneLeaderboardRow[]
      left join counts_ten ct on ct.user_id = en.user_id
      left join qualifying q on q.user_id = en.user_id
      order by "topOneCount" desc, "topTenCount" desc, "contestsEntered" asc, "displayName" asc`,
-    [MIN_ENTRIES_FOR_TOP_FINISH]
+    [MIN_ENTRIES_FOR_TOP_FINISH, year]
   );
 
   return rows.rows;

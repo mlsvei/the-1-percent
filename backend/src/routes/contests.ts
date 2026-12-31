@@ -802,11 +802,20 @@ contestsRouter.get('/contests/:contestId/pick-percentages', async (req, res) => 
   res.json({ contestId: req.params.contestId, type: contest.type, rows: withPercentages });
 });
 
-contestsRouter.get('/leaderboards/top-one', async (_req, res) => {
-  const rows = await getTopOneLeaderboardRows();
+contestsRouter.get('/leaderboards/top-one', async (req, res) => {
+  const parsedYear = z.coerce.number().int().min(2000).max(2100).optional().safeParse(req.query.year);
+  if (!parsedYear.success) {
+    res.status(400).json({ error: 'Enter a valid year.' });
+    return;
+  }
+
+  const year = parsedYear.data ?? null;
+  const rows = await getTopOneLeaderboardRows(year);
   const tiers = computeTiers(rows);
 
+  // Tiers are an all-time badge, so a single year's leaderboard has ranks only -
+  // otherwise a player could show a different tier here than on their profile.
   res.json({
-    leaderboard: rows.map((row) => ({ ...row, ...tiers.get(row.userId) }))
+    leaderboard: rows.map((row) => ({ ...row, ...tiers.get(row.userId), ...(year === null ? {} : { tier: null }) }))
   });
 });

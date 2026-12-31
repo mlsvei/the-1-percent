@@ -1761,9 +1761,11 @@ export default function App() {
     }
 
     setIsTopOneAggregateLoading(true);
+    // Never leave one year's rows showing under another year's heading.
+    setTopOneAggregateRows([]);
 
     api
-      .topOneLeaderboard(authToken)
+      .topOneLeaderboard(authToken, leaderboardYearFilter === 'ALL' ? undefined : leaderboardYearFilter)
       .then((data) => {
         if (!active) return;
         setTopOneAggregateRows(data.leaderboard);
@@ -1780,7 +1782,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [userId, activeTopPage]);
+  }, [userId, activeTopPage, leaderboardYearFilter]);
 
   useEffect(() => {
     if (activeTopPage !== 'leaderboards') {
@@ -4002,7 +4004,7 @@ export default function App() {
           <p>Once a contest wraps up, everyone's final score in it (total points, or best streak for Streak contests) is ranked against the rest of that contest's field. The top 1% of entrants earn a Top 1% Finish; the top 10% earn a Top 10% Finish. Both are tracked across every contest you've ever completed, not just one.</p>
           <p><strong>{MIN_ENTRIES_FOR_TOP_FINISH}-entry minimum:</strong> a contest only counts toward Top 1% and Top 10% Finishes if at least {MIN_ENTRIES_FOR_TOP_FINISH} people entered it and made at least one pick. Smaller contests still have their own leaderboard and winner.</p>
           <p><strong>Which year a contest counts toward:</strong> the year it ends in, which is the year at the end of its name. An NFL contest that starts in November and ends in January counts toward the new year.</p>
-          <p>The "Top 1% Finishes (All Contests)" leaderboard, under Leaderboards, ranks every player by how many Top 1% Finishes they've racked up - ties are broken by Top 10% Finishes, then by who got there in fewer contests entered. It's the one leaderboard that spans your whole history on the site instead of a single contest.</p>
+          <p>The "Top 1% Finishes (All Contests)" leaderboard, under Leaderboards, ranks every player by how many Top 1% Finishes they've racked up - ties are broken by Top 10% Finishes, then by who got there in fewer contests entered. It covers every contest instead of a single one: choose All Time for your whole history on the site, or pick a year to see only the contests that count toward it. Tiers are based on All Time.</p>
 
           <h3>Badges &amp; Tiers</h3>
           <p>Complete at least one contest with {MIN_ENTRIES_FOR_TOP_FINISH} or more entries and you're ranked among everyone else who has too, based on your Top 1% Finish count. That rank places you into a tier, shown next to your name on your profile and on the Top 1% Finishes leaderboard:</p>
@@ -5214,11 +5216,14 @@ export default function App() {
               {selectedLeaderboardContestId === '' ? <p className="muted">Select a contest to view its leaderboard.</p> : null}
               {selectedLeaderboardContestId === LEADERBOARD_TOP_ONE_OPTION ? (
                 <article className="card">
-                  <h3>Top 1% Finishes (All Contests)</h3>
+                  <h3>Top 1% Finishes - {leaderboardYearFilter === 'ALL' ? 'All Time' : leaderboardYearFilter}</h3>
                   <p className="muted topOneMinimumNote">
                     <span aria-hidden="true">&#9432;</span> Only finished contests with {MIN_ENTRIES_FOR_TOP_FINISH} or more entries count toward Top 1% and Top 10% Finishes.
                   </p>
                   {isTopOneAggregateLoading ? <p className="muted">Loading Top 1% leaderboard...</p> : null}
+                  {!isTopOneAggregateLoading && !topOneAggregateRows.some((row) => row.nationalRank !== null) ? (
+                    <p className="muted">No one is ranked {leaderboardYearFilter === 'ALL' ? 'yet' : `for ${leaderboardYearFilter}`} - no finished contest has reached {MIN_ENTRIES_FOR_TOP_FINISH} entries.</p>
+                  ) : null}
                   {!isTopOneAggregateLoading && topOneAggregateRows.length > 0 ? (() => {
                     const sortKey = topOneLeaderboardSort.key;
                     const sortDir = topOneLeaderboardSort.dir;
