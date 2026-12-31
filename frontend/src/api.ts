@@ -104,6 +104,7 @@ export type Contest = {
   status: string;
   slug?: string | null;
   description?: string | null;
+  goLiveOn?: string | null;
   entryCount?: number;
   startTime?: string;
   lockAt?: string;
@@ -118,6 +119,9 @@ export type Contest = {
     streakWindowEnd?: string;
   } | null;
 };
+
+// A draft with a planned go-live date, as everyone sees it.
+export type UpcomingContest = Pick<Contest, 'name' | 'type'> & { goLiveOn: string };
 
 export type Group = {
   id: string;
@@ -561,7 +565,7 @@ export const api = {
   },
 
   async contests() {
-    return request<{ contests: Contest[] }>('/contests');
+    return request<{ contests: Contest[]; upcoming?: UpcomingContest[] }>('/contests');
   },
 
   async contestBySlug(slug: string) {
@@ -596,6 +600,14 @@ export const api = {
     );
   },
 
+  async setContestGoLive(authToken: string, contestId: string, goLiveOn: string | null) {
+    return request<{ id: string; goLiveOn: string | null }>(
+      `/contests/${contestId}/go-live`,
+      { method: 'PATCH', body: JSON.stringify({ goLiveOn }) },
+      authToken
+    );
+  },
+
   async adminContests(userId: string) {
     return request<{ contests: Contest[] }>('/contests/admin', {}, userId);
   },
@@ -618,6 +630,7 @@ export const api = {
       startsAt: string;
       lockMode: 'PER_GAME' | 'FULL_BRACKET' | 'PER_ROUND';
       scoringConfig: Record<string, unknown>;
+      goLiveOn?: string | null;
       groupIds: string[];
       status?: 'DRAFT' | 'OPEN';
     }

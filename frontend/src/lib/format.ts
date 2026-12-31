@@ -19,6 +19,14 @@ export function fmtMonthYear(iso: string): string {
   return new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(new Date(iso));
 }
 
+// "Going live January 11" for a planned YYYY-MM-DD, or "Coming soon" once that
+// day has passed without the contest being published.
+export function goLiveLabel(goLiveOn: string, nowMs: number): string {
+  if (goLiveOn < easternDateKey(new Date(nowMs).toISOString())) return 'Coming soon';
+  const date = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' }).format(new Date(`${goLiveOn}T00:00:00Z`));
+  return `Going live ${date}`;
+}
+
 export function fmtDateEastern(iso: string): string {
   return new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York',

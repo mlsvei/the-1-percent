@@ -19,6 +19,19 @@ import type { AuthenticatedRequest } from '../types.js';
 
 export const contestsRouter = createRouter();
 
+// The Eastern calendar day a draft is planned to open. Setting one lists the
+// draft under Upcoming Contests for everyone; publishing is still manual.
+const goLiveOnSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((key) => {
+    const date = new Date(`${key}T00:00:00Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === key;
+  }, 'Enter a valid date.')
+  .nullable();
+
+const setGoLiveSchema = z.object({ goLiveOn: goLiveOnSchema });
+
 const createContestSchema = z.object({
   name: z.string().min(2),
   type: z.enum(['PICKEM_NFL', 'PICKEM_NBA', 'PICKEM_NHL', 'BRACKET_NCAAM', 'STREAK']),
@@ -26,6 +39,7 @@ const createContestSchema = z.object({
   startsAt: z.string().datetime(),
   lockMode: z.enum(['PER_GAME', 'FULL_BRACKET', 'PER_ROUND']),
   scoringConfig: z.record(z.unknown()),
+  goLiveOn: goLiveOnSchema.optional(),
   groupIds: z.array(z.string().uuid()).default([]),
   status: z.enum(['DRAFT', 'OPEN']).default('DRAFT')
 });
@@ -117,8 +131,8 @@ contestsRouter.post('/contests', requireUser, requireContestCreator, async (req,
   const slug = await generateUniqueSlug(contest.name);
 
   await query(
-    `insert into contests (id, name, type, season, starts_at, lock_mode, scoring_config, status, slug)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    `insert into contests (id, name, type, season, starts_at, lock_mode, scoring_config, status, slug, go_live_on)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
     [
       contestId,
       contest.name,
@@ -128,7 +142,8 @@ contestsRouter.post('/contests', requireUser, requireContestCreator, async (req,
       contest.lockMode,
       JSON.stringify(contest.scoringConfig),
       status,
-      slug
+      slug,
+      contest.goLiveOn ?? null
     ]
   );
 
@@ -395,6 +410,7 @@ contestsRouter.get('/contests/admin', requireUser, requireContestCreator, async 
             c.scoring_config as "scoringConfig",
             c.slug,
             c.description,
+            to_char(c.go_live_on, 'YYYY-MM-DD') as "goLiveOn",
             coalesce(min(g.start_time), c.starts_at) as "startTime",
             case
               when c.lock_mode = 'PER_GAME' then coalesce(max(g.start_time), c.starts_at)
@@ -440,6 +456,23 @@ contestsRouter.patch('/contests/:contestId/status', requireUser, requireContestC
     await loadNflGames(row.id);
   }
   res.json({ id: req.params.contestId, status: parsed.data.status });
+});
+
+contestsRouter.patch('/contests/:contestId/go-live', requireUser, requireContestCreator, async (req, res) => {
+  const parsed = setGoLiveSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+
+  await ensureContestShareColumns();
+  const updated = await query('update contests set go_live_on = $2 where id = $1 returning id', [req.params.contestId, parsed.data.goLiveOn]);
+  if (!updated.rows[0]) {
+    res.status(404).json({ error: 'Contest not found' });
+    return;
+  }
+
+  res.json({ id: req.params.contestId, goLiveOn: parsed.data.goLiveOn });
 });
 
 contestsRouter.patch('/contests/:contestId/share', requireUser, requireContestCreator, async (req, res) => {
@@ -509,7 +542,7 @@ contestsRouter.get('/contests/by-slug/:slug', async (req, res) => {
             (select count(*)::int from entries e where e.contest_id = c.id and ${entryHasPicksSql('e')}) as "entryCount"
      from contests c
      left join games g on g.contest_id = c.id
-     where c.slug = $1
+     where c.slug = $1 and c.status <> 'DRAFT'
      group by c.id, c.name, c.type, c.season, c.starts_at, c.lock_mode, c.status, c.scoring_config, c.slug, c.description`,
     [req.params.slug]
   );
@@ -553,7 +586,16 @@ contestsRouter.get('/contests', async (_req, res) => {
      order by c.starts_at asc`
   );
 
-  res.json({ contests: result.rows });
+  // Drafts with a planned date, as a preview only: no id or link, so there's
+  // nothing to open before the contest is published.
+  const upcoming = await query(
+    `select name, type, to_char(go_live_on, 'YYYY-MM-DD') as "goLiveOn"
+       from contests
+      where status = 'DRAFT' and go_live_on is not null
+      order by go_live_on asc, name asc`
+  );
+
+  res.json({ contests: result.rows, upcoming: upcoming.rows });
 });
 
 contestsRouter.get('/contests/:contestId/games', async (req, res) => {

@@ -3,8 +3,12 @@ import { query } from '../db.js';
 let backfilled = false;
 
 export async function ensureContestShareColumns() {
-  await query('alter table contests add column if not exists slug text unique');
-  await query('alter table contests add column if not exists description text');
+  await query(
+    `alter table contests
+       add column if not exists slug text unique,
+       add column if not exists description text,
+       add column if not exists go_live_on date`
+  );
 
   if (backfilled) return;
   backfilled = true;

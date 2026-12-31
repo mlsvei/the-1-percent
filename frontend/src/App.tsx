@@ -3,6 +3,7 @@ import {
   api,
   ApiRequestError, savedSince,
   Contest,
+  UpcomingContest,
   Entry,
   Game,
   Group,
@@ -44,7 +45,7 @@ import {
 import { renderBracketTeamIcon, renderUefaTeamIcon } from './lib/bracketIcons';
 import { MarchRegionView, MARCH_MADNESS_SEEDS, NCAAB_CONFERENCE_TEAMS } from './lib/marchMadness';
 import { nbaLogoUrl, nhlLogoUrl, nflLogoUrl } from './lib/teamAssets';
-import { ContestSportFilter, fmtDate, fmtDateEastern, fmtMonthYear, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter, streakPickStatusText, TIER_INFO, nflWeekLabel, isNflPlayoffContest, NFL_PLAYOFF_ROUNDS, NFL_PLAYOFF_TIEBREAKER_PROMPT, hasOverallTiebreaker, tiebreakerGameFor } from './lib/format';
+import { ContestSportFilter, fmtDate, fmtDateEastern, fmtMonthYear, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter, streakPickStatusText, TIER_INFO, goLiveLabel, nflWeekLabel, isNflPlayoffContest, NFL_PLAYOFF_ROUNDS, NFL_PLAYOFF_TIEBREAKER_PROMPT, hasOverallTiebreaker, tiebreakerGameFor } from './lib/format';
 import {
   leaderboardDisplayName,
   rankFromPoints,
@@ -279,7 +280,6 @@ const AUTH_TOKEN_KEY = 'sports_contest_auth_token';
 const LEGACY_USER_KEY = 'sports_contest_user_id';
 const LEADERBOARD_TOP_ONE_OPTION = '__TOP_ONE_ALL__';
 
-const PLANNED_UPCOMING_CONTESTS = [] as const;
 
 type SpotModelRow = {
   row_id: number;
@@ -428,6 +428,7 @@ export default function App() {
   const [forgotEmailSent, setForgotEmailSent] = useState(false);
   const [currentUserEmail, setCurrentUserEmail] = useState('');
   const [isContestCreator, setIsContestCreator] = useState(false);
+  const [upcomingContests, setUpcomingContests] = useState<UpcomingContest[]>([]);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authModalContext, setAuthModalContext] = useState<'nav' | 'guest-submit' | 'group-invite'>('nav');
   // Empty string = hidden; a contest id = showing the post-submit
@@ -527,6 +528,8 @@ export default function App() {
   const [cloneSeason, setCloneSeason] = useState('');
   const [cloneStartsAt, setCloneStartsAt] = useState('');
   const [cloneIncludeGames, setCloneIncludeGames] = useState(true);
+  const [goLiveDraft, setGoLiveDraft] = useState('');
+  const [newContestGoLive, setNewContestGoLive] = useState('');
   const [shareSlugDraft, setShareSlugDraft] = useState('');
   const [shareDescriptionDraft, setShareDescriptionDraft] = useState('');
   const [isSavingShare, setIsSavingShare] = useState(false);
@@ -664,6 +667,10 @@ export default function App() {
   const upcomingDraftContests = useMemo(() => {
     return filteredContests.filter((contest) => contest.status.toUpperCase() === 'DRAFT');
   }, [filteredContests]);
+  const visibleUpcomingContests = useMemo(
+    () => upcomingContests.filter((contest) => contestMatchesSportFilter(contest, contestSportFilter)),
+    [upcomingContests, contestSportFilter]
+  );
   const activeContests = useMemo(() => {
     return filteredContests.filter((contest) => {
       const normalized = contest.status.toUpperCase();
@@ -1442,7 +1449,7 @@ export default function App() {
     if (!activeAuthToken) return;
 
     const me = await api.me(activeAuthToken);
-    let contestData: { contests: Contest[] };
+    let contestData: { contests: Contest[]; upcoming?: UpcomingContest[] };
     let isCreator = false;
 
     try {
@@ -1463,6 +1470,7 @@ export default function App() {
     setUserId(me.id);
     setDisplayName(me.displayName);
     setContests(contestData.contests);
+    setUpcomingContests(contestData.upcoming ?? []);
     setGroups(groupData.groups);
     setEntries(entryData.entries);
     setCurrentUserEmail(me.email);
@@ -1516,7 +1524,10 @@ export default function App() {
   // something to show before anyone creates an account.
   useEffect(() => {
     if (authToken) return;
-    api.contests().then((data) => setContests(data.contests)).catch((err: Error) => handleAppError(err));
+    api.contests().then((data) => {
+      setContests(data.contests);
+      setUpcomingContests(data.upcoming ?? []);
+    }).catch((err: Error) => handleAppError(err));
   }, [authToken]);
 
   // A guest's preliminary picks survive a refresh (localStorage), but
@@ -1800,7 +1811,8 @@ export default function App() {
     if (!selectedContest) return;
     setShareSlugDraft(selectedContest.slug ?? '');
     setShareDescriptionDraft(selectedContest.description ?? '');
-  }, [selectedContest?.id, selectedContest?.slug, selectedContest?.description]);
+    setGoLiveDraft(selectedContest.goLiveOn ?? '');
+  }, [selectedContest?.id, selectedContest?.slug, selectedContest?.description, selectedContest?.goLiveOn]);
 
   useEffect(() => {
     if (!selectedLeaderboardContestId) return;
@@ -3054,6 +3066,20 @@ export default function App() {
     }
   }
 
+  async function onSaveGoLive(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedContestId) return;
+
+    setError('');
+    try {
+      await api.setContestGoLive(authToken, selectedContestId, goLiveDraft || null);
+      await refreshAll(authToken, selectedContestId);
+      setStatus(goLiveDraft ? 'Go-live date saved. Everyone can see it under Upcoming Contests.' : 'Go-live date removed. Only you can see this draft.');
+    } catch (err) {
+      handleAppError(err);
+    }
+  }
+
   async function onSaveContestShare(e: FormEvent) {
     e.preventDefault();
     if (!selectedContestId) return;
@@ -3165,6 +3191,7 @@ export default function App() {
             : newContestNflPhase === 'POSTSEASON'
               ? { nfl: { phase: newContestNflPhase }, tiebreaker: { prompt: NFL_PLAYOFF_TIEBREAKER_PROMPT } }
               : { nfl: { phase: newContestNflPhase } },
+        goLiveOn: newContestGoLive || null,
         groupIds: [],
         status: 'DRAFT'
       });
@@ -3172,6 +3199,7 @@ export default function App() {
       setNewContestName('');
       setNewContestSeason('');
       setNewContestStartsAt('');
+      setNewContestGoLive('');
       await refreshAll(authToken, created.id);
       setStatus(
         newContestType !== 'PICKEM_NFL'
@@ -5551,22 +5579,26 @@ export default function App() {
                 </section>
               ) : null}
 
-              {activeTopPage === 'home' && !contestPageId && (!authToken || upcomingDraftContests.length > 0 || PLANNED_UPCOMING_CONTESTS.length > 0) ? (
+              {activeTopPage === 'home' && !contestPageId ? (
                 <section className="card lift" id="upcoming-contests-page">
                   <h2>Upcoming Contests</h2>
-                  {upcomingDraftContests.length === 0 && PLANNED_UPCOMING_CONTESTS.length === 0 ? (
+                  {(isContestCreator ? upcomingDraftContests : visibleUpcomingContests).length === 0 ? (
                     <p className="muted">More contests are on the way - check back soon.</p>
                   ) : (
                     <ul className="list">
-                      {upcomingDraftContests.map((contest) => (
-                        <li key={contest.id}>
-                          {isContestCreator ? <button type="button" className="contestNameLink" onClick={() => openContestPage(contest.id)}>{contest.name}</button> : <strong>{contest.name}</strong>}
-                          <span>{contestTypeLabel(contest)} · Draft</span>
-                        </li>
-                      ))}
-                      {PLANNED_UPCOMING_CONTESTS.map((name) => (
-                        <li key={name}><strong>{name}</strong><span className="muted">Planned</span></li>
-                      ))}
+                      {isContestCreator
+                        ? upcomingDraftContests.map((contest) => (
+                            <li key={contest.id}>
+                              <button type="button" className="contestNameLink" onClick={() => openContestPage(contest.id)}>{contest.name}</button>
+                              <span>{contestTypeLabel(contest)} · {contest.goLiveOn ? goLiveLabel(contest.goLiveOn, nowMs) : 'Draft - only you see this until you add a go-live date'}</span>
+                            </li>
+                          ))
+                        : visibleUpcomingContests.map((contest) => (
+                            <li key={contest.name}>
+                              <strong>{contest.name}</strong>
+                              <span>{contestTypeLabel(contest)} · {goLiveLabel(contest.goLiveOn, nowMs)}</span>
+                            </li>
+                          ))}
                     </ul>
                   )}
                 </section>
@@ -5633,6 +5665,8 @@ export default function App() {
                       value={newContestStartsAt}
                       onChange={(e) => setNewContestStartsAt(e.target.value)}
                     />
+                    <label className="fieldLabel" htmlFor="new-contest-go-live">Go-live date to show users (optional)</label>
+                    <input id="new-contest-go-live" type="date" value={newContestGoLive} onChange={(e) => setNewContestGoLive(e.target.value)} />
                     <button type="submit">Create Contest (Draft)</button>
                   </form>
                 </details>
@@ -5947,6 +5981,15 @@ export default function App() {
                       </label>
                       <button type="submit">Clone Contest</button>
                     </form>
+
+                    {selectedContest.status === 'DRAFT' ? (
+                      <form className="stack" onSubmit={onSaveGoLive}>
+                        <h4>Go-Live Date</h4>
+                        <p className="muted">Lists this draft under Upcoming Contests for everyone, without a link. Leave it empty to keep the draft to yourself. It won't publish by itself - you still press Publish.</p>
+                        <input type="date" aria-label="Go-live date" value={goLiveDraft} onChange={(e) => setGoLiveDraft(e.target.value)} />
+                        <button type="submit">Save Go-Live Date</button>
+                      </form>
+                    ) : null}
 
                     <form className="stack" onSubmit={onSaveContestShare}>
                       <h4>Sharing</h4>
