@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   api,
   ApiRequestError, savedSince,
@@ -226,6 +226,22 @@ function formatCountdownParts(deltaMs: number): string {
     return `${hours}h ${String(minutes).padStart(2, '0')}m ${String(seconds).padStart(2, '0')}s`;
   }
   return `${minutes}m ${String(seconds).padStart(2, '0')}s`;
+}
+
+// A sideways-scrolling row of tabs that keeps the selected one in view.
+function ScrollingTabRow({ activeTab, children }: { activeTab: string | number | null; children: ReactNode }) {
+  const rowRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const row = rowRef.current;
+    const tab = row?.querySelector<HTMLElement>('.active');
+    if (!row || !tab) return;
+    // Moves only the row: scrollIntoView could move the whole page too.
+    const offset = tab.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    row.scrollLeft += offset - (row.clientWidth - tab.offsetWidth) / 2;
+  }, [activeTab]);
+
+  return <div className="weekTabRow" ref={rowRef}>{children}</div>;
 }
 
 const LIVE_REFRESH_MS = 60 * 1000;
@@ -2134,6 +2150,30 @@ export default function App() {
     });
   }, [isStraightPickemContest, savedPicks, games]);
 
+  function closeAuthModal() {
+    setShowAuthModal(false);
+    setError('');
+    setForgotEmailSent(false);
+    if (authMode === 'forgot' || authMode === 'reset') setAuthMode('login');
+  }
+
+  // Escape closes whichever pop-up is on top (the last one drawn).
+  useEffect(() => {
+    if (!showAuthModal && !picksSubmittedContestId && !deleteAccountForm) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      if (deleteAccountForm) {
+        if (!deleteAccountForm.isDeleting) setDeleteAccountForm(null);
+      } else if (picksSubmittedContestId) {
+        setPicksSubmittedContestId('');
+      } else {
+        closeAuthModal();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showAuthModal, authMode, picksSubmittedContestId, deleteAccountForm]);
+
   // Keeps scores, results and standings current while a page is open, without
   // the visitor refreshing. Runs quietly: no loading text, and a failed try is
   // simply repeated a minute later.
@@ -3675,12 +3715,7 @@ export default function App() {
               type="button"
               className="iconBtn modalClose"
               aria-label="Close"
-              onClick={() => {
-                setShowAuthModal(false);
-                setError('');
-                setForgotEmailSent(false);
-                if (authMode === 'forgot' || authMode === 'reset') setAuthMode('login');
-              }}
+              onClick={closeAuthModal}
             >
               &times;
             </button>
@@ -5734,7 +5769,7 @@ export default function App() {
                         ) : null}
 
                         {contestWeeks.length > 1 ? (
-                          <div className="weekTabRow">
+                          <ScrollingTabRow activeTab={activeWeek}>
                             {contestWeeks.map((week) => (
                               <button
                                 key={week}
@@ -5745,7 +5780,7 @@ export default function App() {
                                 <span>{nflWeekLabel(week)}</span>
                               </button>
                             ))}
-                          </div>
+                          </ScrollingTabRow>
                         ) : null}
                       </>
                     ) : isStreakContest ? (
@@ -6544,7 +6579,7 @@ export default function App() {
                         <>
                           <h4>Pick a Game</h4>
                           {streakDates.length > 1 ? (
-                            <div className="weekTabRow">
+                            <ScrollingTabRow activeTab={activeStreakDate}>
                               {streakDates.map((date) => (
                                 <button
                                   key={date}
@@ -6555,7 +6590,7 @@ export default function App() {
                                   <span>{easternDateTabLabel(`${date}T12:00:00-05:00`)}</span>
                                 </button>
                               ))}
-                            </div>
+                            </ScrollingTabRow>
                           ) : null}
                           {activeStreakDate && nowMs < Date.parse(streakSlateCutoffIso(activeStreakDate)) ? (
                             <p className="muted streakFinalizeNotice">

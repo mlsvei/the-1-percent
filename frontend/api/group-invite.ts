@@ -51,6 +51,8 @@ export default async function handler(req: Request): Promise<Response> {
   ].join('\n    ');
 
   const injected = indexHtml
+    // Apps use the first preview they find, so the homepage's has to go.
+    .replace(/<!-- preview:start -->[\s\S]*?<!-- preview:end -->/, '')
     .replace(/<title>.*?<\/title>/i, `<title>${escapeHtml(title)}</title>`)
     .replace('</head>', `    ${metaTags}\n  </head>`);
 
