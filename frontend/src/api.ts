@@ -111,7 +111,8 @@ export type Contest = {
   endAt?: string;
   nextGameLockAt?: string | null;
   scoringConfig?: {
-    pickem?: { useConfidence?: boolean };
+    pickem?: { useConfidence?: boolean; basePoints?: number };
+    bracket?: { roundPoints?: Record<string, number> };
     tiebreaker?: { prompt?: string };
     tiebreakers?: Record<string, string>;
     nfl?: { fromDate?: string; toDate?: string; phase?: 'REGULAR' | 'POSTSEASON' };

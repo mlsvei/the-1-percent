@@ -45,6 +45,7 @@ import {
 import { renderBracketTeamIcon, renderUefaTeamIcon } from './lib/bracketIcons';
 import { MarchRegionView, MARCH_MADNESS_SEEDS, NCAAB_CONFERENCE_TEAMS } from './lib/marchMadness';
 import { nbaLogoUrl, nhlLogoUrl, nflLogoUrl } from './lib/teamAssets';
+import { contestRules } from './lib/contestRules';
 import { ContestSportFilter, fmtDate, fmtDateEastern, fmtMonthYear, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter, streakPickStatusText, TIER_INFO, goLiveLabel, nflWeekLabel, isNflPlayoffContest, NFL_PLAYOFF_ROUNDS, NFL_PLAYOFF_TIEBREAKER_PROMPT, hasOverallTiebreaker, tiebreakerGameFor } from './lib/format';
 import {
   leaderboardDisplayName,
@@ -462,6 +463,8 @@ export default function App() {
   const [groups, setGroups] = useState<Group[]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
 
+  // Which contest's rules the rules page shows; empty for the general rules.
+  const [rulesContestId, setRulesContestId] = useState(INITIAL_URL_STATE.initialPage === 'rules' ? INITIAL_URL_STATE.contestId : '');
   const [selectedContestId, setSelectedContestId] = useState(INITIAL_URL_STATE.initialPage === 'contest' ? INITIAL_URL_STATE.contestId : '');
   const [contestPageId, setContestPageId] = useState(INITIAL_URL_STATE.initialPage === 'contest' ? INITIAL_URL_STATE.contestId : '');
   // Set when the visitor arrived via a shared pretty link (/nfl) rather
@@ -664,6 +667,10 @@ export default function App() {
     () => contests.filter((contest) => contestMatchesSportFilter(contest, contestSportFilter)),
     [contests, contestSportFilter]
   );
+  const rulesContest = contests.find((contest) => contest.id === rulesContestId) ?? null;
+  const isFinished = (contest: Contest) => ['COMPLETE', 'COMPLETED'].includes(contest.status.toUpperCase());
+  const activeRulesContests = contests.filter((contest) => contest.status.toUpperCase() !== 'DRAFT' && !isFinished(contest));
+  const finishedRulesContests = contests.filter(isFinished);
   const upcomingDraftContests = useMemo(() => {
     return filteredContests.filter((contest) => contest.status.toUpperCase() === 'DRAFT');
   }, [filteredContests]);
@@ -1619,6 +1626,7 @@ export default function App() {
       activeTopPage === 'contact'
     ) {
       params.set('page', activeTopPage);
+      if (activeTopPage === 'rules' && rulesContestId) params.set('contestId', rulesContestId);
     }
 
     const query = params.toString();
@@ -1627,7 +1635,7 @@ export default function App() {
     if (next !== current) {
       window.history.replaceState({}, '', next);
     }
-  }, [activeTopPage, contestPageId, selectedGroupId, selectedGroupContestId, statsUserId, selectedLeaderboardContestId]);
+  }, [activeTopPage, contestPageId, selectedGroupId, selectedGroupContestId, statsUserId, selectedLeaderboardContestId, rulesContestId]);
 
   useEffect(() => {
     let active = true;
@@ -3611,6 +3619,12 @@ export default function App() {
     }
   }
 
+  function openRulesPage(contestId = '') {
+    setRulesContestId(contestId);
+    setActiveTopPage('rules');
+    setTimeout(() => scrollToSection('rules-page'), 0);
+  }
+
   function openContestPage(contestId: string) {
     setContestViewEntry(null);
     setSelectedContestId(contestId);
@@ -3995,7 +4009,7 @@ export default function App() {
       {activeTopPage === 'how-to-play' ? (
         <section className="card lift" id="how-to-play-page">
           <h2>How to Play</h2>
-          <p>The 1% runs three kinds of contests - Streak, Pick'em, and Bracket. For exactly how each one is scored, see <button type="button" className="contestNameLink" onClick={() => { setActiveTopPage('rules'); setTimeout(() => scrollToSection('rules-page'), 0); }}>Official Contest Rules</button>. Here's the idea behind the whole thing.</p>
+          <p>The 1% runs three kinds of contests - Streak, Pick'em, and Bracket. For exactly how a contest is scored, press Rules on its page, or find it in the <button type="button" className="contestNameLink" onClick={() => openRulesPage()}>Official Contest Rules</button>. Here's the idea behind the whole thing.</p>
 
           <h3>Why It's Called The 1%</h3>
           <p>Every contest here has the same ultimate goal: finish among the top 1% of everyone who entered. That's called a Top 1% Finish, and it's where the name comes from - The 1% isn't just a brand, it's the target you're chasing every time you make a pick.</p>
@@ -4021,38 +4035,63 @@ export default function App() {
       ) : null}
 
       {activeTopPage === 'rules' ? (
-        <section className="card lift" id="rules-page">
-          <h2>Official Contest Rules</h2>
-          <p className="muted">One rules section per contest type below - these apply to every contest of that type.</p>
-          <p>Every contest is free to enter, open to people 18 and older, and played for fun. There are no prizes.</p>
+        <section className="card lift legalPage" id="rules-page">
+          {rulesContest ? (
+            <>
+              <h2>{rulesContest.name} Rules</h2>
+              <p className="muted">These rules are for this contest only.{rulesContest.status === 'DRAFT' ? ' Only you can see them until you publish it.' : ''}</p>
+              {contestRules(rulesContest).map((section) => (
+                <div key={section.title}>
+                  <h3>{section.title}</h3>
+                  {section.intro ? <p><strong>{section.intro}</strong></p> : null}
+                  <ul>
+                    {section.items.map((item) => (<li key={item}>{item}</li>))}
+                  </ul>
+                </div>
+              ))}
+              <p>The <button type="button" className="contestNameLink" onClick={() => openRulesPage()}>Official Contest Rules</button> cover what's the same in every contest.</p>
+              <button type="button" className="secondary" onClick={() => openContestPage(rulesContest.id)}>Go to Contest</button>
+            </>
+          ) : (
+            <>
+              <h2>Official Contest Rules</h2>
+              <p>These rules apply to every contest. How a contest is scored, when its picks lock and how ties are broken are in that contest's own rules, listed below.</p>
 
-          <h3>Pick'em</h3>
-          <p>Pick a winner for every game in the current week.</p>
-          <ul>
-            <li>Base scoring awards 1 point for every correct pick, unless the contest uses confidence-points scoring (see below).</li>
-            <li>Confidence-points scoring: each pick is assigned a point value by the player. Use the numbers from 1 up to the number of games that week, each one once. A correct pick scores that many points; an incorrect pick scores zero.</li>
-            <li>A pick only scores once its game has a final winner.</li>
-            <li>In regular season NFL contests, whoever has the most points in a week wins that week. If players tie, the closest tiebreaker answer (the combined point total of a named game) wins it. If they're still tied, they share the win.</li>
-            <li>Tiebreaker answers lock when that game kicks off. They only decide weekly winners - they never change the contest standings.</li>
-            <li>NFL Playoffs contests work differently: there is one tiebreaker for the whole contest, the combined points scored in every playoff game from Wild Card through the Super Bowl, including overtime. Answers lock when the first playoff game kicks off. After the Super Bowl, players level on points are ranked by whose answer is closest, above or below. Anyone without an answer ranks behind those who gave one, and equal distances share the same rank. There's no tiebreaker for winning a single round, so ties there are shared.</li>
-          </ul>
+              <h3>Who can play</h3>
+              <p>Every contest is free to enter, open to people 18 and older, and played for fun. There are no prizes.</p>
 
-          <h3>Bracket</h3>
-          <p>Pick winners through every round of a single-elimination bracket.</p>
-          <ul>
-            <li>Points are awarded per round and double each round (1 / 2 / 4 / 8 / 16 / 32 by default), so the later rounds are worth a lot more than the early ones.</li>
-            <li>A pick only scores once that round's game has a final winner.</li>
-          </ul>
+              <h3>Picks and results</h3>
+              <ul>
+                <li>Picks can't be made or changed once they lock.</li>
+                <li>Picks are scored from final results. If a result is corrected later, the standings are corrected too.</li>
+              </ul>
 
-          <h3>Streak</h3>
-          <p>Make one pick at a time and see how long you can keep it going.</p>
-          <ul>
-            <li>One active pick at a time per entry - either a game's straight-up winner or a designated player-stat prop with an over/under line.</li>
-            <li>A correct pick extends the current streak by one. An incorrect pick resets the current streak to zero. Best streak is tracked separately and never decreases.</li>
-            <li>A pick is voided - counted as neither a win nor a loss, streak unaffected - when the game ends in a tie, is postponed or canceled, or when an associated player-stat prop never resolves.</li>
-            <li>For soccer games with a designated favorite: picking the favorite requires an outright win to count; picking the underdog also counts as a win if the game ends in a draw.</li>
-            <li>While a pick is still active, you can forfeit it instead of waiting for it to resolve - this immediately resets your current streak to zero, the same as a loss, and lets you move on to a new pick right away.</li>
-          </ul>
+              <h3>Top 1% Finishes</h3>
+              <ul>
+                <li>A finished contest counts toward Top 1% and Top 10% Finishes if at least {MIN_ENTRIES_FOR_TOP_FINISH} people entered it and made a pick.</li>
+                <li>A contest counts toward the year it ends in, which is the year at the end of its name.</li>
+              </ul>
+
+              <h3>Rules for each contest</h3>
+              {activeRulesContests.length > 0 ? (
+                <ul>
+                  {activeRulesContests.map((contest) => (
+                    <li key={contest.id}><button type="button" className="contestNameLink" onClick={() => openRulesPage(contest.id)}>{contest.name}</button></li>
+                  ))}
+                </ul>
+              ) : <p className="muted">No contests are running right now.</p>}
+              {finishedRulesContests.length > 0 ? (
+                <details>
+                  <summary>Finished contests</summary>
+                  <ul>
+                    {finishedRulesContests.map((contest) => (
+                      <li key={contest.id}><button type="button" className="contestNameLink" onClick={() => openRulesPage(contest.id)}>{contest.name}</button></li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+            </>
+          )}
         </section>
       ) : null}
 
@@ -4096,7 +4135,7 @@ export default function App() {
             <li>We may correct scores, results and leaderboards when we find a mistake, including after a contest ends.</li>
             <li>We may change, postpone or cancel a contest. Our decisions on scoring and results are final.</li>
           </ul>
-          <p>See the Official Contest Rules for how each contest type is scored.</p>
+          <p>See the Official Contest Rules, and each contest's own rules, for how contests are scored.</p>
 
           <h3>Teams and leagues</h3>
           <p>The 1% is independent. We aren't affiliated with, sponsored by or endorsed by any league, team, school or player. Team names and logos belong to their owners and are used only to identify the games.</p>
@@ -5884,6 +5923,7 @@ export default function App() {
                       <button type="button" className="ctaBtn ctaBtnLarge" onClick={primaryOnClick}>{primaryAction.label}</button>
                       <button type="button" className="secondary" onClick={() => openContestLeaderboard(selectedContest.id)}>Leaderboard</button>
                       <button type="button" className="secondary" onClick={() => setShowMyGroupsPanel((prev) => !prev)}>My Groups</button>
+                      <button type="button" className="secondary" onClick={() => openRulesPage(selectedContest.id)}>Rules</button>
                       {selectedContest.slug && selectedContest.status !== 'DRAFT' ? (
                         <button type="button" className="secondary" onClick={() => void onShareContest()}>Share</button>
                       ) : null}
@@ -6950,7 +6990,7 @@ export default function App() {
           <button type="button" className="contestNameLink" onClick={() => { setActiveTopPage('how-to-play'); setTimeout(() => scrollToSection('how-to-play-page'), 0); }}>
             How to Play
           </button>
-          <button type="button" className="contestNameLink" onClick={() => { setActiveTopPage('rules'); setTimeout(() => scrollToSection('rules-page'), 0); }}>
+          <button type="button" className="contestNameLink" onClick={() => openRulesPage()}>
             Official Contest Rules
           </button>
           <button type="button" className="contestNameLink" onClick={() => { setActiveTopPage('terms'); setTimeout(() => scrollToSection('terms-page'), 0); }}>
