@@ -253,6 +253,12 @@ function keepIfSame<T>(prev: T, next: T): T {
   return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
 }
 
+function entryCountLabel(contest: Contest): string {
+  const count = contest.entryCount ?? 0;
+  if (count === 0 && contest.status === 'OPEN') return 'Be the first to enter';
+  return `${count} ${count === 1 ? 'Entry' : 'Entries'}`;
+}
+
 function LiveCountdown({ targetIso }: { targetIso: string }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -1834,6 +1840,18 @@ export default function App() {
       setLeaderboardEntryContestId('');
     }
   }, [filteredLeaderboardContests, selectedLeaderboardContestId]);
+
+  // Opens the busiest contest still being played, or the latest finished one,
+  // so the page shows rankings right away.
+  useEffect(() => {
+    if (activeTopPage !== 'leaderboards' || selectedLeaderboardContestId) return;
+    const listed = filteredLeaderboardContests.filter((contest) => contest.status !== 'DRAFT');
+    const current = listed.filter((contest) => contest.status !== 'COMPLETE');
+    const best = current.length > 0
+      ? [...current].sort((a, b) => (b.entryCount ?? 0) - (a.entryCount ?? 0))[0]
+      : [...listed].sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt))[0];
+    if (best) setSelectedLeaderboardContestId(best.id);
+  }, [activeTopPage, filteredLeaderboardContests, selectedLeaderboardContestId]);
 
   useEffect(() => {
     let active = true;
@@ -3694,7 +3712,10 @@ export default function App() {
       <header className="appHeader" id="home">
         <button type="button" className="brand" onClick={goHome} aria-label="The 1% home">
           <img src="/logo-the-1-percent.png" alt="" className="brandLogo" />
-          <span className="brandWordmark">The 1%</span>
+          <span className="brandText">
+            <span className="brandWordmark">The 1%</span>
+            <span className="brandTagline">Sports Picks</span>
+          </span>
         </button>
 
         <nav className="primaryNav" aria-label="Primary">
@@ -5231,28 +5252,30 @@ export default function App() {
             <section className="card lift" id="leaderboards-page">
               <h2>Contest Leaderboards</h2>
               <p className="muted">Rankings for all contests, past and present.</p>
-              <div className="grid two">
-                <p className="muted">Filter by sport</p>
-                <select value={leaderboardSportFilter} onChange={(e) => setLeaderboardSportFilter(e.target.value as ContestSportFilter)}>
-                  <option value="ALL">All Sports</option><option value="Basketball">Basketball</option><option value="Olympics">Olympics</option><option value="Football">Football</option><option value="Hockey">Hockey</option><option value="Baseball">Baseball</option><option value="Soccer">Soccer</option>
-                </select>
+              <div className="leaderboardFilters">
+                <label className="fieldLabel leaderboardContestFilter">
+                  Contest
+                  <select value={selectedLeaderboardContestId} onChange={(e) => setSelectedLeaderboardContestId(e.target.value)}>
+                    {selectedLeaderboardContestId === '' ? <option value="">No contests match</option> : null}
+                    <option value={LEADERBOARD_TOP_ONE_OPTION}>Top 1% Finishes (All Contests)</option>
+                    {filteredLeaderboardContests.map((contest) => (<option key={contest.id} value={contest.id}>{contest.name}</option>))}
+                  </select>
+                </label>
+                <label className="fieldLabel">
+                  Sport
+                  <select value={leaderboardSportFilter} onChange={(e) => setLeaderboardSportFilter(e.target.value as ContestSportFilter)}>
+                    <option value="ALL">All Sports</option><option value="Basketball">Basketball</option><option value="Olympics">Olympics</option><option value="Football">Football</option><option value="Hockey">Hockey</option><option value="Baseball">Baseball</option><option value="Soccer">Soccer</option>
+                  </select>
+                </label>
+                <label className="fieldLabel">
+                  Year
+                  <select value={leaderboardYearFilter} onChange={(e) => setLeaderboardYearFilter(e.target.value)}>
+                    <option value="ALL">All Time</option>
+                    {leaderboardYearOptions.map((year) => (<option key={year} value={year}>{year}</option>))}
+                  </select>
+                </label>
               </div>
-              <div className="grid two">
-                <p className="muted">Filter by year</p>
-                <select value={leaderboardYearFilter} onChange={(e) => setLeaderboardYearFilter(e.target.value)}>
-                  <option value="ALL">All Time</option>
-                  {leaderboardYearOptions.map((year) => (<option key={year} value={year}>{year}</option>))}
-                </select>
-              </div>
-              <div className="grid two">
-                <p className="muted">Filter by contest</p>
-                <select value={selectedLeaderboardContestId} onChange={(e) => setSelectedLeaderboardContestId(e.target.value)}>
-                  <option value="">Select contest</option>
-                  <option value={LEADERBOARD_TOP_ONE_OPTION}>Top 1% Finishes (All Contests)</option>
-                  {filteredLeaderboardContests.map((contest) => (<option key={contest.id} value={contest.id}>{contest.name}</option>))}
-                </select>
-              </div>
-              {selectedLeaderboardContestId === '' ? <p className="muted">Select a contest to view its leaderboard.</p> : null}
+              {selectedLeaderboardContestId === '' && contests.length > 0 ? <p className="muted">No contests match those filters. Try another sport or year.</p> : null}
               {selectedLeaderboardContestId === LEADERBOARD_TOP_ONE_OPTION ? (
                 <article className="card">
                   <h3>Top 1% Finishes - {leaderboardYearFilter === 'ALL' ? 'All Time' : leaderboardYearFilter}</h3>
@@ -5564,28 +5587,27 @@ export default function App() {
                         const lockLabel = isNflPlayoffContest(contest) ? 'after the Super Bowl' : timingIso ? fmtDateEastern(timingIso) + ' ET' : null;
                         const nextGameLockIso = contest.nextGameLockAt || (contest.lockMode !== 'PER_GAME' ? contest.startTime || contest.startsAt : null);
                         const action = contestPrimaryAction(contest);
-                        const entryCount = contest.entryCount ?? 0;
                         const showCurrentStreak = contest.type === 'STREAK' && hasEntered;
 
                         return (
                           <li key={contest.id} className="contestCard">
                             <div className="contestCardMain">
                               <button type="button" className="contestNameLink" onClick={() => openContestPage(contest.id)}>{contest.name}</button>
-                              <span className="contestMeta">{entryCount} {entryCount === 1 ? 'Entry' : 'Entries'}</span>
-                              {showCurrentStreak ? (
-                                <span className="contestMeta">Current Streak: {contestEntry?.currentStreak ?? 0}</span>
-                              ) : null}
-                              {lockLabel ? (
-                                <span className="contestTimingLine">
-                                  <span>{timingVerb} {lockLabel}{lockCountdown ? ` (${lockCountdown})` : ''}</span>
-                                </span>
-                              ) : null}
                               {nextGameLockIso ? (
-                                <span className="contestTimingLine">
+                                <span className="contestTimingLine contestCountdownLine">
                                   <span>Next game locks in <LiveCountdown targetIso={nextGameLockIso} /></span>
                                 </span>
                               ) : null}
-                              <span className={isComplete ? 'entryBadge entered' : hasEntered ? 'entryBadge incomplete' : 'entryBadge notEntered'}>{isComplete ? 'Entered' : hasEntered ? 'Entry Not Complete' : 'Not Entered'}</span>
+                              <span className="contestMeta">
+                                {entryCountLabel(contest)}
+                                {lockLabel ? ` · ${timingVerb} ${lockLabel}${lockCountdown ? ` (${lockCountdown})` : ''}` : ''}
+                              </span>
+                              {showCurrentStreak ? (
+                                <span className="contestMeta">Current Streak: {contestEntry?.currentStreak ?? 0}</span>
+                              ) : null}
+                              {authToken ? (
+                                <span className={isComplete ? 'entryBadge entered' : hasEntered ? 'entryBadge incomplete' : 'entryBadge notEntered'}>{isComplete ? 'Entered' : hasEntered ? 'Entry Not Complete' : 'Not Entered'}</span>
+                              ) : null}
                             </div>
                             <button type="button" className="ctaBtn" onClick={() => openContestPage(contest.id)}>{action.label}</button>
                           </li>
@@ -5614,7 +5636,7 @@ export default function App() {
                             <button type="button" className="contestNameLink" onClick={() => openContestPage(contest.id)}>{contest.name}</button>
                             <span className="contestMeta">{contestTypeLabel(contest)} · {contest.status}</span>
                             {endLabel ? <span className="contestTimingLine"><span>Ends {endLabel}{endCountdown ? ` (${endCountdown})` : ''}</span></span> : null}
-                            <span className={hasEntered ? 'entryBadge entered' : 'entryBadge notEntered'}>{hasEntered ? 'Entered' : 'Not Entered'}</span>
+                            {authToken ? <span className={hasEntered ? 'entryBadge entered' : 'entryBadge notEntered'}>{hasEntered ? 'Entered' : 'Not Entered'}</span> : null}
                           </div>
                           <button type="button" className="secondary" onClick={() => openContestPage(contest.id)}>{action.label}</button>
                         </li>
@@ -5741,13 +5763,12 @@ export default function App() {
                 const lockTarget = selectedContest.lockMode === 'PER_GAME'
                   ? (selectedContest.nextGameLockAt || selectedContest.lockAt)
                   : selectedContest.lockAt;
-                const entryCount = selectedContest.entryCount ?? 0;
 
                 return (
                   <section className="card lift contestTeaser" id="contest-teaser">
                     <span className={'statusPill statusPill-' + selectedContest.status.toLowerCase()}>{selectedContest.status}</span>
                     <h2 className="contestTeaserTitle">{selectedContest.name}</h2>
-                    <p className="contestTeaserMeta">{entryCount} {entryCount === 1 ? 'Entry' : 'Entries'}</p>
+                    <p className="contestTeaserMeta">{entryCountLabel(selectedContest)}</p>
                     {selectedContest.status === 'OPEN' && lockTarget && new Date(lockTarget).getTime() > nowMs ? (
                       <p className="contestTeaserMeta">Locks in <LiveCountdown targetIso={lockTarget} /></p>
                     ) : null}
