@@ -16,6 +16,9 @@ export const groupsRouter = createRouter();
 
 const REMOVED_MESSAGE = "The group owner removed you from this group, so you can't rejoin unless they allow you back.";
 
+const FINISHED_CREATE_MESSAGE = "This contest has finished, so new groups can't be created for it.";
+const FINISHED_JOIN_MESSAGE = "This contest has finished, so its groups can't be joined anymore.";
+
 const uuidSchema = z.string().uuid();
 
 const createGroupSchema = z.object({
@@ -50,6 +53,11 @@ const joinPrivateGroupSchema = z.object({
   password: z.string().trim().min(1)
 });
 
+async function isGroupMember(groupId: string, userId: string): Promise<boolean> {
+  const result = await query('select 1 from group_members where group_id = $1 and user_id = $2', [groupId, userId]);
+  return result.rows.length > 0;
+}
+
 groupsRouter.post('/groups', requireUser, async (req: AuthenticatedRequest, res, next) => {
   try {
     const parsed = createGroupSchema.safeParse(req.body);
@@ -58,9 +66,13 @@ groupsRouter.post('/groups', requireUser, async (req: AuthenticatedRequest, res,
       return;
     }
 
-    const contestResult = await query<{ id: string }>('select id from contests where id = $1', [parsed.data.contestId]);
+    const contestResult = await query<{ id: string; status: string }>('select id, status from contests where id = $1', [parsed.data.contestId]);
     if (!contestResult.rows[0]) {
       res.status(404).json({ error: 'Contest not found' });
+      return;
+    }
+    if (contestResult.rows[0].status === 'COMPLETE') {
+      res.status(409).json({ error: FINISHED_CREATE_MESSAGE });
       return;
     }
 
@@ -222,7 +234,7 @@ groupsRouter.post('/groups/private/join', requireUser, async (req: Authenticated
     return;
   }
 
-  const contestResult = await query<{ id: string }>('select id from contests where id = $1', [parsed.data.contestId]);
+  const contestResult = await query<{ id: string; status: string }>('select id, status from contests where id = $1', [parsed.data.contestId]);
   if (!contestResult.rows[0]) {
     res.status(404).json({ error: 'Contest not found' });
     return;
@@ -245,6 +257,11 @@ groupsRouter.post('/groups/private/join', requireUser, async (req: Authenticated
 
   if ((group.join_code ?? '') !== parsed.data.password) {
     res.status(403).json({ error: 'Invalid group password' });
+    return;
+  }
+
+  if (contestResult.rows[0].status === 'COMPLETE' && !(await isGroupMember(group.id, req.userId!))) {
+    res.status(409).json({ error: FINISHED_JOIN_MESSAGE });
     return;
   }
 
@@ -274,7 +291,7 @@ groupsRouter.post('/groups/:groupId/join', requireUser, async (req: Authenticate
     return;
   }
 
-  const contestResult = await query<{ id: string }>('select id from contests where id = $1', [parsed.data.contestId]);
+  const contestResult = await query<{ id: string; status: string }>('select id, status from contests where id = $1', [parsed.data.contestId]);
   if (!contestResult.rows[0]) {
     res.status(404).json({ error: 'Contest not found' });
     return;
@@ -302,6 +319,11 @@ groupsRouter.post('/groups/:groupId/join', requireUser, async (req: Authenticate
 
   if (group.visibility !== 'PUBLIC') {
     res.status(403).json({ error: 'Private groups must be joined by group name and password' });
+    return;
+  }
+
+  if (contestResult.rows[0].status === 'COMPLETE' && !(await isGroupMember(req.params.groupId, req.userId!))) {
+    res.status(409).json({ error: FINISHED_JOIN_MESSAGE });
     return;
   }
 
