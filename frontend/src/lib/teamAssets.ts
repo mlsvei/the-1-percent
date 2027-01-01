@@ -125,6 +125,7 @@ export const NHL_TEAM_ABBR: Record<string, string> = {
   MTL: 'mtl',
   MON: 'mtl',
   NSH: 'nsh',
+  NAS: 'nsh',
   NJ: 'nj',
   NYI: 'nyi',
   NYR: 'nyr',
