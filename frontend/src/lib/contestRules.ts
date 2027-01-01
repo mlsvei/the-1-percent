@@ -128,7 +128,7 @@ function streakRules(contest: Contest): RulesSection[] {
     {
       title: 'Making picks',
       items: [
-        ...(from && to ? [`This contest covers games from ${longDate(from)} through ${longDate(to)}, Eastern time.`] : []),
+        ...(from && to ? [`This contest covers games from ${longDate(from)} through ${longDate(to)}.`] : []),
         'You can have one active pick at a time: either a team to win its game, or over or under on a player\'s stat line.',
         'You can switch your pick for free until its game starts. After that, wait for the result or forfeit it.',
         'Forfeiting resets your current streak to zero, the same as a loss, and lets you make a new pick right away.'
