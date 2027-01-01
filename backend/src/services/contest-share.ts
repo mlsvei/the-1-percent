@@ -6,7 +6,8 @@ export async function ensureContestShareColumns() {
   if (ensured) return;
 
   // A hidden contest is left out of every contest, entry and group list, for
-  // everyone. Its entries and results are kept and still count in stats.
+  // everyone, and doesn't count in stats or the Top 1% Finishes leaderboard.
+  // Its entries and results are kept.
   await query(
     `alter table contests
        add column if not exists slug text unique,

@@ -1,4 +1,5 @@
 import { query } from '../db.js';
+import { ensureContestShareColumns } from './contest-share.js';
 import { entryHasPicksSql } from './entry-rules.js';
 import { tiebreakerNudgeSql } from './overall-tiebreaker.js';
 
@@ -32,13 +33,14 @@ export const MIN_QUALIFYING_CONTESTS = 1;
 // Pass a year to count only that year's contests (a contest's year is its
 // `season`, the year it ends in); leave it out for all time.
 export async function getTopOneLeaderboardRows(year: number | null = null): Promise<TopOneLeaderboardRow[]> {
+  await ensureContestShareColumns();
   const rows = await query<TopOneLeaderboardRow>(
     `with entry_scores as (
        select e.id, e.contest_id, e.user_id, e.submitted_at,
               (case when c.type = 'STREAK' then e.best_streak else e.total_points end) - ${tiebreakerNudgeSql('e', 'c')} as score
        from entries e
        join contests c on c.id = e.contest_id
-       where c.status = 'COMPLETE' and ${entryHasPicksSql('e')}
+       where c.status = 'COMPLETE' and ${entryHasPicksSql('e')} and not c.hidden
          and ($2::int is null or c.season = $2::int)
      ),
      ordered as (
@@ -93,7 +95,7 @@ export async function getTopOneLeaderboardRows(year: number | null = null): Prom
        select e.user_id, count(distinct e.contest_id)::int as contests_entered
        from entries e
        join contests c on c.id = e.contest_id
-       where ${entryHasPicksSql('e')}
+       where ${entryHasPicksSql('e')} and not c.hidden
          and ($2::int is null or c.season = $2::int)
        group by e.user_id
      ),

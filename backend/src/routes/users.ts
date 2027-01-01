@@ -7,6 +7,7 @@ import { requireUser } from '../middleware/require-user.js';
 import { deleteAccount, previewAccountDeletion } from '../services/account-deletion.js';
 import { forgetCachedPassword, verifyPassword } from '../services/auth.js';
 import { AttemptLimiter, sendTooManyAttempts } from '../services/rate-limit.js';
+import { ensureContestShareColumns } from '../services/contest-share.js';
 import { entryHasPicksSql } from '../services/entry-rules.js';
 import { tiebreakerNudgeSql } from '../services/overall-tiebreaker.js';
 import { ensureUserShareColumns } from '../services/user-share.js';
@@ -171,6 +172,7 @@ usersRouter.post('/users/me/delete', requireUser, async (req: AuthenticatedReque
 
 usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedRequest, res) => {
   await ensureUserShareColumns();
+  await ensureContestShareColumns();
 
   const userResult = await query<{ id: string; displayName: string; createdAt: string; slug: string }>(
     'select id, display_name as "displayName", created_at as "createdAt", slug from users where id = $1',
@@ -197,7 +199,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
             e.submitted_at as "submittedAt"
      from entries e
      join contests c on c.id = e.contest_id
-     where ${entryHasPicksSql('e')}
+     where ${entryHasPicksSql('e')} and not c.hidden
      order by c.starts_at desc, e.contest_id asc, e.total_points desc, e.submitted_at asc nulls last`
   );
 
@@ -310,7 +312,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
             coalesce(sum(w.wins), 0)::int as wins,
             coalesce(sum(w.losses), 0)::int as losses
      from entries e
-     join contests c on c.id = e.contest_id and c.type = 'STREAK'
+     join contests c on c.id = e.contest_id and c.type = 'STREAK' and not c.hidden
      left join (
        select entry_id,
               count(*) filter (where status = 'WON')::int as wins,
@@ -327,7 +329,7 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
             count(*) filter (where sp.status = 'WON')::int as wins,
             count(*) filter (where sp.status = 'LOST')::int as losses
      from entries e
-     join contests c on c.id = e.contest_id and c.type = 'STREAK'
+     join contests c on c.id = e.contest_id and c.type = 'STREAK' and not c.hidden
      join streak_picks sp on sp.entry_id = e.id and sp.status in ('WON', 'LOST')
      join games g on g.id = sp.game_id
      where e.user_id = $1
@@ -399,7 +401,7 @@ usersRouter.get('/users/by-slug/:slug/card', async (req, res) => {
   const streakLongestResult = await query<{ longestStreak: number }>(
     `select coalesce(max(e.best_streak), 0) as "longestStreak"
      from entries e
-     join contests c on c.id = e.contest_id and c.type = 'STREAK'
+     join contests c on c.id = e.contest_id and c.type = 'STREAK' and not c.hidden
      where e.user_id = $1`,
     [targetUser.id]
   );
