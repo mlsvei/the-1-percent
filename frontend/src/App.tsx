@@ -259,6 +259,11 @@ function entryCountLabel(contest: Contest): string {
   return `${count} ${count === 1 ? 'Entry' : 'Entries'}`;
 }
 
+// A Streak entry is never finished, it just needs another pick.
+function unfinishedEntryLabel(contest?: Contest): string {
+  return contest?.type === 'STREAK' ? 'Make Your Next Pick' : 'Finish Your Picks';
+}
+
 function LiveCountdown({ targetIso }: { targetIso: string }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -4353,7 +4358,7 @@ export default function App() {
                             {contest?.type === 'STREAK' ? `${entry.currentStreak ?? 0} current streak` : `${entry.totalPoints} pts`}
                           </span>
                           <span className={entry.isComplete ? 'entryBadge entered' : 'entryBadge incomplete'}>
-                            {entry.isComplete ? 'All Picks Submitted' : 'Picks Incomplete'}
+                            {entry.isComplete ? 'Entered' : unfinishedEntryLabel(contest)}
                           </span>
                         </div>
                         <button type="button" className="secondary" onClick={() => openContestPage(entry.contestId)}>Open Contest</button>
@@ -5606,7 +5611,7 @@ export default function App() {
                                 <span className="contestMeta">Current Streak: {contestEntry?.currentStreak ?? 0}</span>
                               ) : null}
                               {authToken ? (
-                                <span className={isComplete ? 'entryBadge entered' : hasEntered ? 'entryBadge incomplete' : 'entryBadge notEntered'}>{isComplete ? 'Entered' : hasEntered ? 'Entry Not Complete' : 'Not Entered'}</span>
+                                <span className={isComplete ? 'entryBadge entered' : hasEntered ? 'entryBadge incomplete' : 'entryBadge notEntered'}>{isComplete ? 'Entered' : hasEntered ? unfinishedEntryLabel(contest) : 'Not Entered'}</span>
                               ) : null}
                             </div>
                             <button type="button" className="ctaBtn" onClick={() => openContestPage(contest.id)}>{action.label}</button>

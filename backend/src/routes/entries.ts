@@ -75,13 +75,26 @@ export function effectiveWeekFor(games: GameRow[]): number | null {
 
 const TIEBREAKER_LOCKED_MESSAGE = 'The tiebreaker is locked because its game has started';
 
+type TiebreakerContest = {
+  type: string;
+  scoringConfig: { tiebreakers?: Record<string, string>; tiebreaker?: { prompt?: string } } | null;
+};
+
 // A tiebreaker answer locks when the game it asks about kicks off - or, for a
-// bracket or an overall tiebreaker, at the contest's first game.
+// bracket or an overall tiebreaker, at the contest's first game. `games` are
+// that week's games (all of them when there are no weeks), earliest first.
+function hasTiebreakerStarted(
+  contest: TiebreakerContest,
+  week: number,
+  games: { homeTeam: string; awayTeam: string; startTime: string }[]
+): boolean {
+  const prompt = week > 0 ? contest.scoringConfig?.tiebreakers?.[String(week)] : contest.scoringConfig?.tiebreaker?.prompt;
+  const game = contest.type === 'BRACKET_NCAAM' || hasOverallTiebreaker(contest) ? games[0] : tiebreakerGameFor(prompt, games);
+  return game != null && new Date(game.startTime).getTime() <= Date.now();
+}
+
 async function isTiebreakerLocked(contestId: string, week: number): Promise<boolean> {
-  const contestResult = await query<{
-    type: string;
-    scoringConfig: { tiebreakers?: Record<string, string>; tiebreaker?: { prompt?: string } } | null;
-  }>('select type, scoring_config as "scoringConfig" from contests where id = $1', [contestId]);
+  const contestResult = await query<TiebreakerContest>('select type, scoring_config as "scoringConfig" from contests where id = $1', [contestId]);
   const contest = contestResult.rows[0];
   if (!contest) return true;
   const isOverall = hasOverallTiebreaker(contest);
@@ -92,10 +105,7 @@ async function isTiebreakerLocked(contestId: string, week: number): Promise<bool
       order by start_time asc`,
     [contestId, isOverall ? 0 : week]
   );
-  const games = gamesResult.rows;
-  const prompt = week > 0 ? contest.scoringConfig?.tiebreakers?.[String(week)] : contest.scoringConfig?.tiebreaker?.prompt;
-  const game = contest.type === 'BRACKET_NCAAM' || isOverall ? games[0] : tiebreakerGameFor(prompt, games);
-  return game != null && new Date(game.startTime).getTime() <= Date.now();
+  return hasTiebreakerStarted(contest, week, gamesResult.rows);
 }
 
 entriesRouter.post('/contests/:contestId/entries', requireUser, async (req: AuthenticatedRequest, res) => {
@@ -153,6 +163,9 @@ entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, 
     currentStreak: number;
     bestStreak: number;
     contestType: 'PICKEM_NFL' | 'PICKEM_NBA' | 'PICKEM_NHL' | 'BRACKET_NCAAM' | 'STREAK';
+    contestStatus: string;
+    lockMode: string;
+    contestStartsAt: string;
     scoringConfig: Record<string, unknown> | null;
   }>(
     `select e.id,
@@ -163,6 +176,9 @@ entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, 
             e.current_streak as "currentStreak",
             e.best_streak as "bestStreak",
             c.type as "contestType",
+            c.status as "contestStatus",
+            c.lock_mode as "lockMode",
+            c.starts_at as "contestStartsAt",
             c.scoring_config as "scoringConfig"
      from entries e
      join contests c on c.id = e.contest_id
@@ -181,8 +197,10 @@ entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, 
   const contestIds = [...new Set(entries.map((e) => e.contestId))];
 
   const [gamesResult, picksResult, bracketPicksResult, tiebreakerResult, activeStreakPicksResult] = await Promise.all([
-    query<GameRow>(
-      'select id, contest_id as "contestId", week, winner, status, start_time as "startTime" from games where contest_id = any($1)',
+    query<GameRow & { homeTeam: string; awayTeam: string }>(
+      `select id, contest_id as "contestId", week, winner, status, start_time as "startTime",
+              home_team as "homeTeam", away_team as "awayTeam"
+         from games where contest_id = any($1) order by start_time asc`,
       [contestIds]
     ),
     query<{ entryId: string; gameId: string }>(
@@ -204,7 +222,7 @@ entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, 
   ]);
   const entriesWithActiveStreakPick = new Set(activeStreakPicksResult.rows.map((row) => row.entryId));
 
-  const gamesByContest = new Map<string, GameRow[]>();
+  const gamesByContest = new Map<string, (typeof gamesResult.rows)[number][]>();
   for (const game of gamesResult.rows) {
     const list = gamesByContest.get(game.contestId) ?? [];
     list.push(game);
@@ -232,9 +250,18 @@ entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, 
     const effectiveWeek = effectiveWeekFor(games);
     const relevantGames = effectiveWeek == null ? games : games.filter((g) => g.week == null || g.week === effectiveWeek);
     const gameCount = relevantGames.length;
-    const relevantGameIds = new Set(relevantGames.map((g) => g.id));
     const pickedGameIds = picksByEntry.get(entry.id) ?? new Set<string>();
-    const pickCount = [...pickedGameIds].filter((id) => relevantGameIds.has(id)).length;
+
+    // Only picks that can still be made count as missing: a game that started
+    // without one can't be fixed. Same locking rule as POST /picks.
+    const now = Date.now();
+    const contestClosed = entry.contestStatus === 'LOCKED' || entry.contestStatus === 'COMPLETE';
+    const hasStarted = (iso: string) => new Date(iso).getTime() <= now;
+    const missingPicks = contestClosed
+      ? []
+      : relevantGames.filter(
+          (g) => !pickedGameIds.has(g.id) && !hasStarted(entry.lockMode === 'PER_GAME' ? g.startTime : entry.contestStartsAt)
+        );
 
     const scoringConfig = entry.scoringConfig ?? {};
     const tiebreakersMap = (scoringConfig as { tiebreakers?: Record<string, unknown> }).tiebreakers;
@@ -242,21 +269,29 @@ entriesRouter.get('/entries/me', requireUser, async (req: AuthenticatedRequest, 
     const isOverall = hasOverallTiebreaker({ type: entry.contestType, scoringConfig: entry.scoringConfig });
     const tiebreakerWeek = isOverall ? 0 : effectiveWeek ?? 0;
 
-    // Someone who joins after an overall tiebreaker has locked can't answer it,
-    // so it doesn't leave their picks looking unfinished.
-    const tiebreakerRequired =
-      (isOverall && !games.some((game) => new Date(game.startTime).getTime() <= Date.now())) ||
+    const hasTiebreakerQuestion =
+      isOverall ||
       (tiebreakersMap && typeof tiebreakersMap === 'object' && Boolean(tiebreakersMap[String(tiebreakerWeek)])) ||
       (effectiveWeek == null && Boolean(legacyPrompt));
+    // A tiebreaker that has locked can't be answered anymore, so it doesn't
+    // leave the entry looking unfinished.
+    const tiebreakerRequired =
+      hasTiebreakerQuestion &&
+      !contestClosed &&
+      !hasTiebreakerStarted(
+        { type: entry.contestType, scoringConfig: entry.scoringConfig as TiebreakerContest['scoringConfig'] },
+        tiebreakerWeek,
+        isOverall ? games : relevantGames
+      );
 
     const hasTiebreaker = tiebreakerRequired ? (tiebreakerWeeksByEntry.get(entry.id)?.has(tiebreakerWeek) ?? false) : true;
 
     let isComplete = false;
     if (entry.contestType === 'PICKEM_NFL' || entry.contestType === 'PICKEM_NBA' || entry.contestType === 'PICKEM_NHL') {
-      isComplete = pickCount >= Math.max(gameCount, 1) && hasTiebreaker;
+      isComplete = gameCount > 0 && missingPicks.length === 0 && hasTiebreaker;
     } else if (entry.contestType === 'BRACKET_NCAAM') {
       const bracketCount = bracketCountByEntry.get(entry.id) ?? 0;
-      isComplete = bracketCount >= Math.max(gameCount, 1) && hasTiebreaker;
+      isComplete = contestClosed || (bracketCount >= Math.max(gameCount, 1) && hasTiebreaker);
     } else if (entry.contestType === 'STREAK') {
       // There's no fixed game set to finish picking - just whether there's
       // currently a live/active pick in flight.

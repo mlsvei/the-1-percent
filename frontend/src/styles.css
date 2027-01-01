@@ -2320,9 +2320,9 @@ td {
 
 
 .entryBadge.incomplete {
-  color: #fff;
-  background: #d62828;
-  border: 1px solid #ff5c5c;
+  color: var(--gold-bright);
+  background: rgba(233, 192, 103, 0.12);
+  border: 1px solid var(--gold);
 }
 
 .leaderboardNameCell {
