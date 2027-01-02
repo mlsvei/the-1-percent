@@ -5,7 +5,8 @@ create table users (
   email text unique not null,
   display_name text not null,
   timezone text not null default 'America/New_York',
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  email_verified_at timestamptz
 );
 
 create table groups (

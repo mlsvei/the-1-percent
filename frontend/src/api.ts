@@ -525,6 +525,7 @@ export type AuthUser = {
   displayName: string;
   timezone: string;
   createdAt?: string;
+  emailVerified?: boolean;
 };
 
 export type AuthResponse = {
@@ -549,6 +550,14 @@ export const api = {
 
   async me(authToken: string) {
     return request<AuthUser>('/auth/me', {}, authToken);
+  },
+
+  async verifyEmail(token: string) {
+    return request<{ ok: true }>('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) });
+  },
+
+  async resendVerification(authToken: string) {
+    return request<{ ok: true; emailVerified: boolean }>('/auth/resend-verification', { method: 'POST' }, authToken);
   },
 
   async forgotPassword(email: string) {

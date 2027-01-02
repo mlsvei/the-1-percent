@@ -3444,12 +3444,21 @@ button.dangerBtn {
 }
 
 .nflPickCard {
+  /* Clears the sticky header when scrolled to. */
+  scroll-margin-top: 96px;
   display: grid;
   gap: 0;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   overflow: hidden;
+}
+
+@media (max-width: 700px) {
+  /* The header isn't sticky on phones. */
+  .nflPickCard {
+    scroll-margin-top: 12px;
+  }
 }
 
 .nflPickBanner {

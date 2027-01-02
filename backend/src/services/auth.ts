@@ -145,7 +145,17 @@ export function verifyPassword(password: string, stored: string): boolean {
   return actualBuf.length === expectedBuf.length && timingSafeEqual(actualBuf, expectedBuf);
 }
 
-export async function ensureAuthTables() {
+let authTablesReady: Promise<void> | null = null;
+
+export function ensureAuthTables(): Promise<void> {
+  authTablesReady ??= createAuthTables().catch((error) => {
+    authTablesReady = null;
+    throw error;
+  });
+  return authTablesReady;
+}
+
+async function createAuthTables() {
   await query(`
     create table if not exists user_credentials (
       user_id uuid primary key references users(id) on delete cascade,
@@ -154,11 +164,59 @@ export async function ensureAuthTables() {
       updated_at timestamptz not null default now()
     )
   `);
+  // Accounts from before emails were confirmed count as confirmed: the default
+  // fills them in, and is removed again so that new accounts start without.
+  await query(`
+    alter table users add column if not exists email_verified_at timestamptz default now();
+    alter table users alter column email_verified_at drop default;
+  `);
+  await query(`
+    create table if not exists email_verification_tokens (
+      token_hash text primary key,
+      user_id uuid not null references users(id) on delete cascade,
+      expires_at timestamptz not null,
+      created_at timestamptz not null default now()
+    )
+  `);
+}
+
+const EMAIL_VERIFICATION_TTL_MS = 3 * 24 * 60 * 60 * 1000;
+
+export async function createEmailVerificationToken(userId: string): Promise<string> {
+  const rawToken = randomBytes(32).toString('base64url');
+  await query('insert into email_verification_tokens (token_hash, user_id, expires_at) values ($1, $2, $3)', [
+    hashToken(rawToken),
+    userId,
+    new Date(Date.now() + EMAIL_VERIFICATION_TTL_MS).toISOString()
+  ]);
+  return rawToken;
+}
+
+// Opening the same link twice is fine, even after it expired, as long as the
+// email was confirmed the first time.
+export async function confirmEmail(rawToken: string): Promise<boolean> {
+  const result = await query<{ userId: string; isVerified: boolean; isExpired: boolean }>(
+    `select u.id as "userId", u.email_verified_at is not null as "isVerified", t.expires_at <= now() as "isExpired"
+     from email_verification_tokens t
+     join users u on u.id = t.user_id
+     where t.token_hash = $1`,
+    [hashToken(rawToken)]
+  );
+  const row = result.rows[0];
+  if (!row) return false;
+  if (row.isVerified) return true;
+  if (row.isExpired) return false;
+  await markEmailVerified(row.userId);
+  return true;
+}
+
+export async function markEmailVerified(userId: string): Promise<void> {
+  await query('update users set email_verified_at = now() where id = $1 and email_verified_at is null', [userId]);
 }
 
 const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 
-function hashResetToken(rawToken: string): string {
+function hashToken(rawToken: string): string {
   return createHash('sha256').update(rawToken).digest('hex');
 }
 
@@ -180,13 +238,13 @@ export async function createPasswordResetToken(userId: string): Promise<string> 
   const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MS).toISOString();
   await query(
     'insert into password_reset_tokens (id, user_id, token_hash, expires_at) values ($1, $2, $3, $4)',
-    [randomUUID(), userId, hashResetToken(rawToken), expiresAt]
+    [randomUUID(), userId, hashToken(rawToken), expiresAt]
   );
   return rawToken;
 }
 
 export async function consumePasswordResetToken(rawToken: string): Promise<string | null> {
-  const tokenHash = hashResetToken(rawToken);
+  const tokenHash = hashToken(rawToken);
   const result = await query<{ userId: string }>(
     `update password_reset_tokens
      set used_at = now()

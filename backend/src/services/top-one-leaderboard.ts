@@ -152,10 +152,12 @@ export function computeTiers(rows: TopOneLeaderboardRow[]): Map<string, TierInfo
     rankByUserId.set(row.userId, rank);
   });
 
-  const tierForRank = (rank: number): TierKey => {
-    if (rank <= Math.ceil(qualifiedTotal * 0.01)) return 'THE_ONE_PERCENT';
-    if (rank <= Math.ceil(qualifiedTotal * 0.05)) return 'DIAMOND';
-    if (rank <= Math.ceil(qualifiedTotal * 0.1)) return 'GOLD';
+  // The highest tiers also have to be earned with a finish: in a small field,
+  // everyone tied on none at all can otherwise share a very high rank.
+  const tierFor = (rank: number, row: TopOneLeaderboardRow): TierKey => {
+    if (rank <= Math.ceil(qualifiedTotal * 0.01) && row.topOneCount > 0) return 'THE_ONE_PERCENT';
+    if (rank <= Math.ceil(qualifiedTotal * 0.05) && row.topTenCount > 0) return 'DIAMOND';
+    if (rank <= Math.ceil(qualifiedTotal * 0.1) && row.topTenCount > 0) return 'GOLD';
     if (rank <= Math.ceil(qualifiedTotal * 0.25)) return 'SILVER';
     if (rank <= Math.ceil(qualifiedTotal * 0.5)) return 'BRONZE';
     return 'CHALLENGER';
@@ -166,7 +168,7 @@ export function computeTiers(rows: TopOneLeaderboardRow[]): Map<string, TierInfo
     result.set(row.userId, {
       nationalRank: rank,
       qualifiedTotal,
-      tier: rank === null ? null : tierForRank(rank)
+      tier: rank === null ? null : tierFor(rank, row)
     });
   }
 
