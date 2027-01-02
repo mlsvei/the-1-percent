@@ -45,11 +45,12 @@ export default async function handler(req: Request): Promise<Response> {
     description = contest.description?.trim() || 'Pick the winners and climb the leaderboard on The 1%.';
     imageUrl = `${url.origin}/api/og-image?slug=${encodeURIComponent(slug)}`;
   } else {
-    let player: { displayName: string; tier: string | null; nationalRank: number | null; qualifiedTotal: number; topOneCount: number } | null = null;
+    type Player = { displayName: string; tier: string | null; nationalRank: number | null; qualifiedTotal: number; topOneCount: number };
+    let player = null as Player | null;
     try {
       const res = await fetch(`${API_BASE}/users/by-slug/${encodeURIComponent(slug)}/card`);
       if (res.ok) {
-        player = (await res.json()) as typeof player;
+        player = (await res.json()) as Player;
       }
     } catch {
       // Backend unreachable - fall through and serve the unmodified index.html.

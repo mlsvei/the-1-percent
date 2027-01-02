@@ -1,7 +1,7 @@
 import type { LeaderboardRow } from '../api';
 
 // A contest only awards Top 1% / Top 10% Finishes (and the 1% logo on its
-// leaderboard) once it has this many entries. Keep in sync with
+// leaderboard) once it has this many entries, and never for a score of zero. Keep in sync with
 // backend/src/services/top-one-leaderboard.ts.
 export const MIN_ENTRIES_FOR_TOP_FINISH = 100;
 
@@ -47,7 +47,7 @@ export function topOneCutoffPoints(rows: PointsRow[]): number {
 
 export function isTopOnePercentEntry(rows: PointsRow[], row: PointsRow): boolean {
   const cutoff = topOneCutoffPoints(rows);
-  return standing(row) >= cutoff;
+  return row.totalPoints > 0 && standing(row) >= cutoff;
 }
 
 // Generic versions of the above, parameterized by whichever metric a row is
@@ -80,7 +80,7 @@ export function topOneCutoffByMetric<T>(rows: T[], getValue: (row: T) => number)
 }
 
 export function isTopOnePercentByMetric<T>(rows: T[], row: T, getValue: (row: T) => number): boolean {
-  return getValue(row) >= topOneCutoffByMetric(rows, getValue);
+  return getValue(row) > 0 && getValue(row) >= topOneCutoffByMetric(rows, getValue);
 }
 
 // Number(...) guards against a numeric value arriving as a string (e.g. a

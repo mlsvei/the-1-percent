@@ -22,6 +22,7 @@ export type TierInfo = {
 
 // A contest only awards Top 1% / Top 10% Finishes once it has at least this
 // many entries - otherwise first place in a one-person contest would count.
+// A score of zero never earns one, however many players tie on it.
 // Keep in sync with MIN_ENTRIES_FOR_TOP_FINISH in frontend/src/lib/ranking.ts.
 export const MIN_ENTRIES_FOR_TOP_FINISH = 100;
 
@@ -37,14 +38,15 @@ export async function getTopOneLeaderboardRows(year: number | null = null): Prom
   const rows = await query<TopOneLeaderboardRow>(
     `with entry_scores as (
        select e.id, e.contest_id, e.user_id, e.submitted_at,
-              (case when c.type = 'STREAK' then e.best_streak else e.total_points end) - ${tiebreakerNudgeSql('e', 'c')} as score
+              (case when c.type = 'STREAK' then e.best_streak else e.total_points end) - ${tiebreakerNudgeSql('e', 'c')} as score,
+              (case when c.type = 'STREAK' then e.best_streak else e.total_points end) > 0 as has_scored
        from entries e
        join contests c on c.id = e.contest_id
        where c.status = 'COMPLETE' and ${entryHasPicksSql('e')} and not c.hidden
          and ($2::int is null or c.season = $2::int)
      ),
      ordered as (
-       select contest_id, user_id, score, submitted_at,
+       select contest_id, user_id, score, has_scored, submitted_at,
               row_number() over (partition by contest_id order by score desc, submitted_at asc nulls last) as rn,
               count(*) over (partition by contest_id) as n
        from entry_scores
@@ -71,14 +73,14 @@ export async function getTopOneLeaderboardRows(year: number | null = null): Prom
        select o.contest_id, o.user_id
        from eligible o
        join cutoff_points cp on cp.contest_id = o.contest_id
-       where o.score >= cp.top_one_cutoff_score
+       where o.has_scored and o.score >= cp.top_one_cutoff_score
        group by o.contest_id, o.user_id
      ),
      top_ten_entries as (
        select o.contest_id, o.user_id
        from eligible o
        join cutoff_points cp on cp.contest_id = o.contest_id
-       where o.score >= cp.top_ten_cutoff_score
+       where o.has_scored and o.score >= cp.top_ten_cutoff_score
        group by o.contest_id, o.user_id
      ),
      counts as (

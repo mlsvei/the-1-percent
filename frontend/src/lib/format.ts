@@ -37,6 +37,27 @@ export function fmtDateEastern(iso: string): string {
   }).format(new Date(iso));
 }
 
+// ESPN lists an NFL game at midnight Eastern until its real time is set. No NFL
+// game kicks off then, so that time always means "not announced yet".
+function isNflTimeTbd(iso: string): boolean {
+  const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+  return time === '00:00' || time === '24:00';
+}
+
+export function gameTimeLabel(game: Pick<Game, 'sport' | 'startTime'>): string {
+  return game.sport === 'NFL' && isNflTimeTbd(game.startTime) ? 'Kickoff TBD' : `${fmtDateEastern(game.startTime)} ET`;
+}
+
+export function isContestTimeTbd(contest: Pick<Contest, 'type'>, iso: string | null | undefined): boolean {
+  return contest.type === 'PICKEM_NFL' && Boolean(iso) && isNflTimeTbd(iso!);
+}
+
+export function contestTimeLabel(contest: Pick<Contest, 'type'>, iso: string): string {
+  if (!isContestTimeTbd(contest, iso)) return `${fmtDateEastern(iso)} ET`;
+  const day = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' }).format(new Date(iso));
+  return `${day}, time TBD`;
+}
+
 export function easternDateKey(iso: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(iso));
 }

@@ -247,8 +247,8 @@ usersRouter.get('/users/:id/stats', requireUser, async (req: AuthenticatedReques
         totalEntries,
         percentile,
         isWin: isComplete && rank === 1 && row.finishScore > 0,
-        isTopOne: isComplete && Number(row.rankScore) >= topOneCutoff,
-        isTopTen: isComplete && Number(row.rankScore) >= topTenCutoff
+        isTopOne: isComplete && row.finishScore > 0 && Number(row.rankScore) >= topOneCutoff,
+        isTopTen: isComplete && row.finishScore > 0 && Number(row.rankScore) >= topTenCutoff
       });
     }
   }

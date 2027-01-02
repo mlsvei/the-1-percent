@@ -46,7 +46,10 @@ import { renderBracketTeamIcon, renderUefaTeamIcon } from './lib/bracketIcons';
 import { MarchRegionView, MARCH_MADNESS_SEEDS, NCAAB_CONFERENCE_TEAMS } from './lib/marchMadness';
 import { nbaLogoUrl, nhlLogoUrl, nflLogoUrl } from './lib/teamAssets';
 import { contestRules } from './lib/contestRules';
-import { ContestSportFilter, fmtDate, fmtDateEastern, fmtMonthYear, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter, streakPickStatusText, TIER_INFO, goLiveLabel, nflWeekLabel, isNflPlayoffContest, NFL_PLAYOFF_ROUNDS, NFL_PLAYOFF_TIEBREAKER_PROMPT, hasOverallTiebreaker, tiebreakerGameFor } from './lib/format';
+import { ContestSportFilter, fmtDate, fmtDateEastern,
+  gameTimeLabel,
+  contestTimeLabel,
+  isContestTimeTbd, fmtMonthYear, easternDateKey, easternDateTabLabel, streakSlateCutoffIso, streakContestEndIso, hasGameActuallyStarted, toLocalDateTimeValue, countdownWithin24h, contestTypeLabel, contestMatchesSportFilter, streakPickStatusText, TIER_INFO, goLiveLabel, nflWeekLabel, isNflPlayoffContest, NFL_PLAYOFF_ROUNDS, NFL_PLAYOFF_TIEBREAKER_PROMPT, hasOverallTiebreaker, tiebreakerGameFor } from './lib/format';
 import {
   leaderboardDisplayName,
   rankFromPoints,
@@ -153,13 +156,16 @@ type GuestDraft = {
   bracket?: Array<{ gameSlot: string; pickedTeam: string; round: number }>;
   streak?: { gameId: string; pickedWinner: string };
   streakProp?: { gameId: string; propId: string; optionKey: string };
-  tiebreaker?: { week: number; prompt: string; answer: string; numericGuess: number };
+  // One answer per week, keyed by week (0 covers the whole contest).
+  tiebreakers?: Record<string, GuestTiebreaker>;
 };
+
+type GuestTiebreaker = { week: number; prompt: string; answer: string; numericGuess: number };
 
 const GUEST_DRAFTS_KEY = 'sports_contest_guest_drafts';
 
 function hasGuestDraftContent(draft: GuestDraft | undefined): boolean {
-  return Boolean(draft && (draft.picks || draft.bracket || draft.streak || draft.streakProp || draft.tiebreaker));
+  return Boolean(draft && (draft.picks || draft.bracket || draft.streak || draft.streakProp || Object.keys(draft.tiebreakers ?? {}).length > 0));
 }
 
 // The guest picks that can still be submitted - their game is still in the
@@ -169,10 +175,42 @@ function openGuestPicks(picks: NonNullable<GuestDraft['picks']>, contestGames: G
   return picks.filter((pick) => openIds.has(pick.gameId));
 }
 
+// Whether trying the same save again could work, as opposed to the server
+// having turned it down for good (a locked game, for example).
+function isRetryableSaveError(err: unknown): boolean {
+  return !(err instanceof ApiRequestError) || err.status >= 500 || err.status === 408 || err.status === 429;
+}
+
+// Saves the picks whose games are still open and returns the ids of the ones
+// refused because their game already started.
+async function submitOpenPicks(token: string, contestId: string, allPicks: NonNullable<GuestDraft['picks']>): Promise<string[]> {
+  let picks = allPicks;
+  const refused: string[] = [];
+  while (picks.length > 0) {
+    try {
+      await api.submitPicks(token, contestId, picks);
+      break;
+    } catch (err) {
+      const rejected = err instanceof ApiRequestError ? err.rejectedGameIds : [];
+      const remaining = picks.filter((pick) => !rejected.includes(pick.gameId));
+      if (remaining.length === picks.length) throw err;
+      refused.push(...picks.filter((pick) => rejected.includes(pick.gameId)).map((pick) => pick.gameId));
+      picks = remaining;
+    }
+  }
+  return refused;
+}
+
 function loadStoredGuestDrafts(): Record<string, GuestDraft> {
   try {
     const raw = localStorage.getItem(GUEST_DRAFTS_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, GuestDraft>) : {};
+    const drafts = raw ? (JSON.parse(raw) as Record<string, GuestDraft & { tiebreaker?: GuestTiebreaker }>) : {};
+    // Drafts stored before answers were kept per week held only one.
+    for (const draft of Object.values(drafts)) {
+      if (draft.tiebreaker) draft.tiebreakers = { [draft.tiebreaker.week]: draft.tiebreaker, ...draft.tiebreakers };
+      delete draft.tiebreaker;
+    }
+    return drafts;
   } catch {
     return {};
   }
@@ -452,8 +490,66 @@ export default function App() {
     () => INITIAL_URL_STATE.groupInvite
   );
   const [guestDrafts, setGuestDrafts] = useState<Record<string, GuestDraft>>(() => loadStoredGuestDrafts());
+  // Despite the name, this also holds a signed-in player's picks from the
+  // moment they're made until the server confirms them, so a failed save or a
+  // reload never loses one. The ref is always current, even mid-save.
+  const guestDraftsRef = useRef(guestDrafts);
+
+  function replaceGuestDrafts(next: Record<string, GuestDraft>) {
+    guestDraftsRef.current = next;
+    setGuestDrafts(next);
+  }
+
   function updateGuestDraft(contestId: string, patch: GuestDraft) {
-    setGuestDrafts((prev) => ({ ...prev, [contestId]: { ...prev[contestId], ...patch } }));
+    const drafts = guestDraftsRef.current;
+    replaceGuestDrafts({ ...drafts, [contestId]: { ...drafts[contestId], ...patch } });
+  }
+
+  function setGuestTiebreaker(contestId: string, week: number, tiebreaker: GuestTiebreaker | undefined) {
+    const tiebreakers = { ...guestDraftsRef.current[contestId]?.tiebreakers };
+    if (tiebreaker) tiebreakers[week] = tiebreaker;
+    else delete tiebreakers[week];
+    updateGuestDraft(contestId, { tiebreakers });
+  }
+
+  // Drops the unsaved picks the server now has. One changed again since stays.
+  function dropSavedPicks(contestId: string, saved: Array<{ gameId: string; pickedWinner: string }>) {
+    const unsaved = guestDraftsRef.current[contestId]?.picks;
+    if (!unsaved) return;
+    const left = unsaved.filter((pick) => !saved.some((s) => s.gameId === pick.gameId && s.pickedWinner === pick.pickedWinner));
+    if (left.length !== unsaved.length) updateGuestDraft(contestId, { picks: left.length > 0 ? left : undefined });
+  }
+
+  const [isSavingPicks, setIsSavingPicks] = useState(false);
+  const [savedReloadKey, setSavedReloadKey] = useState(0);
+  const pickSaveVersionRef = useRef(0);
+  const saveQueuesRef = useRef(new Map<string, { pending: ((isLatest: () => boolean) => Promise<void>) | null }>());
+
+  // Runs saves with the same key one at a time, so an earlier one can't land
+  // after a later one. While one runs only the newest waiting save is kept:
+  // each job sends everything still unsaved. Jobs handle their own errors.
+  async function queueSave(key: string, job: (isLatest: () => boolean) => Promise<void>) {
+    const running = saveQueuesRef.current.get(key);
+    if (running) {
+      running.pending = job;
+      return;
+    }
+    const queue: { pending: ((isLatest: () => boolean) => Promise<void>) | null } = { pending: job };
+    saveQueuesRef.current.set(key, queue);
+    while (queue.pending) {
+      const next = queue.pending;
+      queue.pending = null;
+      await next(() => queue.pending === null);
+    }
+    saveQueuesRef.current.delete(key);
+  }
+
+  async function queuePickSave(contestId: string, job: (isLatest: () => boolean) => Promise<void>) {
+    pickSaveVersionRef.current += 1;
+    setIsSavingPicks(true);
+    await queueSave(`picks|${contestId}`, job);
+    pickSaveVersionRef.current += 1;
+    if (![...saveQueuesRef.current.keys()].some((key) => key.startsWith('picks|'))) setIsSavingPicks(false);
   }
 
   const [status, setStatusValue] = useState('');
@@ -832,6 +928,12 @@ export default function App() {
   const isStraightPickemContest = isPickemContest && selectedContest?.scoringConfig?.pickem?.useConfidence !== true;
   // The week a tiebreaker answer is saved under; 0 covers the whole contest.
   const tiebreakerWeek = isNflPickemContest && !isOverallTiebreaker ? (activeWeek ?? 0) : 0;
+  // What's on screen now, for saves that finish after the visitor moved on.
+  const selectedContestIdRef = useRef(selectedContestId);
+  selectedContestIdRef.current = selectedContestId;
+  const tiebreakerKeyRef = useRef('');
+  tiebreakerKeyRef.current = `${selectedContestId}|${tiebreakerWeek}`;
+  const hasUnsavedPicks = Boolean(authToken) && !isSavingPicks && Object.values(guestDrafts).some(hasGuestDraftContent);
   const tiebreakerPrompt = isNflPickemContest && !isOverallTiebreaker
     ? (selectedContest?.scoringConfig?.tiebreakers?.[String(activeWeek ?? 0)] ?? null)
     : (selectedContest?.scoringConfig?.tiebreaker?.prompt ?? null);
@@ -976,6 +1078,8 @@ export default function App() {
   function performLogout(statusMessage: string, options: { preserveNavigation?: boolean } = {}) {
     localStorage.removeItem(AUTH_TOKEN_KEY);
     localStorage.removeItem(LEGACY_USER_KEY);
+    // Anything still unsaved belongs to the account being signed out of.
+    if (!options.preserveNavigation) replaceGuestDrafts({});
     setAuthToken('');
     setUserId('');
     setDisplayName('');
@@ -1074,9 +1178,12 @@ export default function App() {
   // to tell the user, so they're never told picks were saved when they weren't.
   async function replayGuestDrafts(token: string): Promise<{ ok: boolean; message: string }> {
     let saved = 0;
-    let started = 0;
+    const startedIds: string[] = [];
     const failures: string[] = [];
+    let keptAny = false;
 
+    // Returns whether the work is settled: saved, or refused for good. What
+    // could still be saved later stays in the drafts.
     const attempt = async (work: () => Promise<unknown>): Promise<boolean> => {
       try {
         await work();
@@ -1084,58 +1191,75 @@ export default function App() {
         return true;
       } catch (err) {
         failures.push(err instanceof Error ? err.message : 'Unexpected error.');
+        if (!isRetryableSaveError(err)) return true;
+        keptAny = true;
         return false;
       }
     };
 
-    for (const [contestId, draft] of Object.entries(guestDrafts)) {
-      let picksSaved = true;
+    setIsSavingPicks(true);
+    pickSaveVersionRef.current += 1;
+    for (const [contestId, draft] of Object.entries(guestDraftsRef.current)) {
+      let picksSettled = true;
       if (draft.picks) {
-        picksSaved = await attempt(async () => {
+        const draftPicks = draft.picks;
+        try {
           // Checked before creating an entry, so picks that all came too late
           // don't leave an empty entry behind.
           const { games: contestGames } = await api.contestGames(contestId);
-          let picks = openGuestPicks(draft.picks!, contestGames);
-          started += draft.picks!.length - picks.length;
-          if (picks.length > 0) await ensureContestEntryWithToken(token, contestId);
-
-          while (picks.length > 0) {
-            try {
-              await api.submitPicks(token, contestId, picks);
-              return;
-            } catch (err) {
-              const rejected = err instanceof ApiRequestError ? err.rejectedGameIds : [];
-              const remaining = picks.filter((pick) => !rejected.includes(pick.gameId));
-              if (remaining.length === picks.length) throw err;
-              started += picks.length - remaining.length;
-              picks = remaining;
-            }
+          const open = openGuestPicks(draftPicks, contestGames);
+          startedIds.push(...draftPicks.filter((pick) => !open.includes(pick)).map((pick) => pick.gameId));
+          if (open.length > 0) {
+            await ensureContestEntryWithToken(token, contestId);
+            const refused = await submitOpenPicks(token, contestId, open);
+            startedIds.push(...refused);
+            if (refused.length < open.length) saved += 1;
           }
-          throw new Error('Those games have already started.');
-        });
+        } catch (err) {
+          failures.push(err instanceof Error ? err.message : 'Unexpected error.');
+          picksSettled = !isRetryableSaveError(err);
+          if (!picksSettled) keptAny = true;
+        }
+        if (picksSettled) dropSavedPicks(contestId, draftPicks);
       }
       if (draft.bracket) {
-        await attempt(async () => {
+        const settled = await attempt(async () => {
           await ensureContestEntryWithToken(token, contestId);
           await api.submitBracket(token, contestId, draft.bracket!);
         });
+        if (settled && guestDraftsRef.current[contestId]?.bracket === draft.bracket) updateGuestDraft(contestId, { bracket: undefined });
       }
       if (draft.streak) {
-        await attempt(() => api.createStreakPick(token, contestId, draft.streak!.gameId, draft.streak!.pickedWinner));
+        const settled = await attempt(() => api.createStreakPick(token, contestId, draft.streak!.gameId, draft.streak!.pickedWinner));
+        if (settled) updateGuestDraft(contestId, { streak: undefined });
       }
       if (draft.streakProp) {
         const { gameId, propId, optionKey } = draft.streakProp;
-        await attempt(() => api.createStreakPropPick(token, contestId, gameId, propId, optionKey));
+        const settled = await attempt(() => api.createStreakPropPick(token, contestId, gameId, propId, optionKey));
+        if (settled) updateGuestDraft(contestId, { streakProp: undefined });
       }
-      if (draft.tiebreaker && picksSaved) {
-        await attempt(async () => {
-          const entry = await ensureContestEntryWithToken(token, contestId);
-          await api.saveEntryTiebreaker(token, contestId, entry.id, draft.tiebreaker!);
-        });
+      if (picksSettled) {
+        for (const tiebreaker of Object.values(draft.tiebreakers ?? {})) {
+          const settled = await attempt(async () => {
+            const entry = await ensureContestEntryWithToken(token, contestId);
+            await api.saveEntryTiebreaker(token, contestId, entry.id, tiebreaker);
+          });
+          if (settled) setGuestTiebreaker(contestId, tiebreaker.week, undefined);
+        }
       }
     }
+    pickSaveVersionRef.current += 1;
+    setIsSavingPicks(false);
 
-    setGuestDrafts({});
+    // A pick that came too late was never accepted, so it stops looking picked.
+    if (startedIds.length > 0) {
+      setPickDraft((prev) => {
+        const next: PickDraft = { ...prev };
+        for (const id of startedIds) if (next[id]) next[id] = { ...next[id], pickedWinner: '' };
+        return next;
+      });
+    }
+    setSavedReloadKey((key) => key + 1);
     try {
       await refreshAll(token, selectedContestId || null);
       if (activeTopPage === 'contest' && selectedContestId) {
@@ -1145,11 +1269,15 @@ export default function App() {
       handleAppError(err);
     }
 
+    const started = startedIds.length;
     if (failures.length > 0) {
       return {
         ok: false,
-        message: `You're signed in, but ${saved > 0 ? 'some of your picks' : 'your picks'} couldn't be saved: ${failures[0]}`
+        message: `You're signed in, but ${saved > 0 ? 'some of your picks' : 'your picks'} ${keptAny ? "aren't saved yet" : "couldn't be saved"}: ${failures[0]}`
       };
+    }
+    if (started > 0 && saved === 0) {
+      return { ok: false, message: "Those games have already started, so those picks couldn't be submitted." };
     }
     if (started > 0) {
       return {
@@ -1157,7 +1285,7 @@ export default function App() {
         message: `Picks submitted, except ${started} for ${started === 1 ? 'a game' : 'games'} that already started.`
       };
     }
-    return { ok: true, message: 'Picks submitted - welcome aboard!' };
+    return { ok: true, message: 'Picks submitted. Good luck!' };
   }
 
   function getOlympicGame(slot: string): OlympicBracketGame | undefined {
@@ -2060,9 +2188,10 @@ export default function App() {
       const draft = authToken ? undefined : guestDrafts[selectedContestId];
       if (draft?.picks) setSavedPicks(draft.picks.map((p) => ({ ...p, pointsAwarded: 0, isCorrect: null })));
       if (draft?.bracket) setSavedBracket(draft.bracket.map((p) => ({ ...p, pointsAwarded: 0, isCorrect: null })));
-      if (draft?.tiebreaker && draft.tiebreaker.week === tiebreakerWeek) {
-        setTiebreakerGuess(draft.tiebreaker.answer);
-        tiebreakerSavedRef.current = draft.tiebreaker.answer;
+      const draftTiebreaker = draft?.tiebreakers?.[tiebreakerWeek];
+      if (draftTiebreaker) {
+        setTiebreakerGuess(draftTiebreaker.answer);
+        tiebreakerSavedRef.current = draftTiebreaker.answer;
       }
       setIsSavedLoading(false);
       return () => {
@@ -2071,6 +2200,12 @@ export default function App() {
     }
 
     setIsSavedLoading(true);
+    const saveVersion = pickSaveVersionRef.current;
+    // An answer that's still unsaved shows in the box and is sent again.
+    const showTiebreaker = (savedAnswer: string) => {
+      setTiebreakerGuess(guestDraftsRef.current[selectedContestId]?.tiebreakers?.[tiebreakerWeek]?.answer ?? savedAnswer);
+      tiebreakerSavedRef.current = savedAnswer;
+    };
 
     const load = async () => {
       try {
@@ -2080,9 +2215,10 @@ export default function App() {
             api.getEntryTiebreaker(authToken, selectedContestId, selectedEntry.id, tiebreakerWeek).catch(() => ({ tiebreaker: null }))
           ]);
           if (!active) return;
-          setSavedBracket(data.picks);
-          setTiebreakerGuess(tiebreakerData.tiebreaker?.answer ?? '');
-          tiebreakerSavedRef.current = tiebreakerData.tiebreaker?.answer ?? '';
+          const unsavedBracket = guestDraftsRef.current[selectedContestId]?.bracket;
+          if (unsavedBracket) setSavedBracket(unsavedBracket.map((p) => ({ ...p, pointsAwarded: 0, isCorrect: null })));
+          else if (saveVersion === pickSaveVersionRef.current) setSavedBracket(data.picks);
+          showTiebreaker(tiebreakerData.tiebreaker?.answer ?? '');
           return;
         }
 
@@ -2091,9 +2227,12 @@ export default function App() {
           api.getEntryTiebreaker(authToken, selectedContestId, selectedEntry.id, tiebreakerWeek).catch(() => ({ tiebreaker: null }))
         ]);
         if (!active) return;
-        setSavedPicks(data.picks);
-        setTiebreakerGuess(tiebreakerData.tiebreaker?.answer ?? '');
-        tiebreakerSavedRef.current = tiebreakerData.tiebreaker?.answer ?? '';
+        // Skipped when a pick was saved meanwhile: this answer may be older.
+        if (saveVersion === pickSaveVersionRef.current) {
+          dropSavedPicks(selectedContestId, data.picks);
+          setSavedPicks(data.picks);
+        }
+        showTiebreaker(tiebreakerData.tiebreaker?.answer ?? '');
       } catch (err) {
         if (!active) return;
         handleAppError(err);
@@ -2108,7 +2247,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [userId, selectedContestId, selectedContest?.type, selectedEntry?.id, contestViewEntry, tiebreakerWeek]);
+  }, [userId, selectedContestId, selectedContest?.type, selectedEntry?.id, contestViewEntry, tiebreakerWeek, savedReloadKey]);
 
   useEffect(() => {
     if (!tiebreakerPrompt || isUefaBracketContest) return;
@@ -2125,21 +2264,22 @@ export default function App() {
       const timer = window.setTimeout(() => {
         if (!authToken) {
           tiebreakerSavedRef.current = '';
-          updateGuestDraft(selectedContestId, { tiebreaker: undefined });
+          setGuestTiebreaker(selectedContestId, week, undefined);
           return;
         }
-        void (async () => {
+        void queueSave(`tiebreaker|${selectedContestId}|${week}`, async () => {
           try {
             const { entry } = await ensureContestEntry(selectedContestId);
             await api.deleteEntryTiebreaker(authToken, selectedContestId, entry.id, week);
-            tiebreakerSavedRef.current = '';
+            setGuestTiebreaker(selectedContestId, week, undefined);
+            if (tiebreakerKeyRef.current === `${selectedContestId}|${week}`) tiebreakerSavedRef.current = '';
             const entryData = await api.entriesMe(authToken);
             setEntries(entryData.entries);
             setStatus('Tiebreaker cleared.');
           } catch (err) {
             handleAppError(err);
           }
-        })();
+        });
       }, 700);
 
       return () => window.clearTimeout(timer);
@@ -2153,12 +2293,12 @@ export default function App() {
     const timer = window.setTimeout(() => {
       if (!authToken) {
         tiebreakerSavedRef.current = trimmed;
-        updateGuestDraft(selectedContestId, { tiebreaker: { week, prompt: tiebreakerPrompt, answer: trimmed, numericGuess } });
+        setGuestTiebreaker(selectedContestId, week, { week, prompt: tiebreakerPrompt, answer: trimmed, numericGuess });
         setStatus('Tiebreaker saved - create an account to submit it.');
         return;
       }
 
-      void (async () => {
+      void queueSave(`tiebreaker|${selectedContestId}|${week}`, async () => {
         try {
           const { entry } = await ensureContestEntry(selectedContestId);
           await api.saveEntryTiebreaker(authToken, selectedContestId, entry.id, {
@@ -2167,7 +2307,8 @@ export default function App() {
             answer: trimmed,
             numericGuess
           });
-          tiebreakerSavedRef.current = trimmed;
+          setGuestTiebreaker(selectedContestId, week, undefined);
+          if (tiebreakerKeyRef.current === `${selectedContestId}|${week}`) tiebreakerSavedRef.current = trimmed;
 
           // For a straight pick'em (no "Submit Picks" button), the
           // tiebreaker can be the last thing completing an entry - so
@@ -2182,19 +2323,24 @@ export default function App() {
           }
           setStatus('Tiebreaker saved.');
         } catch (err) {
+          const answer = { week, prompt: tiebreakerPrompt, answer: trimmed, numericGuess };
+          setGuestTiebreaker(selectedContestId, week, isRetryableSaveError(err) ? answer : undefined);
           handleAppError(err);
         }
-      })();
+      });
     }, 700);
 
     return () => window.clearTimeout(timer);
   }, [tiebreakerGuess, tiebreakerPrompt, isUefaBracketContest, selectedContestId, isViewingContestParticipantEntry, tiebreakerWeek, entryByContestId, isTiebreakerLocked]);
 
   useEffect(() => {
-    if (!isStraightPickemContest || savedPicks.length === 0) return;
+    if (!isStraightPickemContest) return;
+    // A signed-in player's unsaved picks are newer than the saved ones.
+    const unsaved = authToken && !isViewingContestParticipantEntry ? guestDraftsRef.current[selectedContestId]?.picks ?? [] : [];
+    if (savedPicks.length + unsaved.length === 0) return;
     setPickDraft((prev) => {
       const next: PickDraft = { ...prev };
-      for (const pick of savedPicks) {
+      for (const pick of [...savedPicks, ...unsaved]) {
         next[pick.gameId] = {
           ...(next[pick.gameId] ?? { confidencePoints: '' }),
           pickedWinner: pick.pickedWinner
@@ -2227,6 +2373,36 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showAuthModal, authMode, picksSubmittedContestId, deleteAccountForm]);
+
+  // While a pop-up is open, keyboard focus starts in it and Tab stays in it.
+  // Closing it puts focus back where it was.
+  const openModal = deleteAccountForm ? 'delete' : picksSubmittedContestId ? 'submitted' : showAuthModal ? 'auth' : '';
+  useEffect(() => {
+    if (!openModal) return;
+    const cards = document.querySelectorAll<HTMLElement>('.modalOverlay .modalCard');
+    const card = cards[cards.length - 1];
+    if (!card) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    card.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      const items = [...card.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href]')].filter(
+        (item) => !item.hasAttribute('disabled') && item.offsetParent !== null
+      );
+      if (items.length === 0) return;
+      const index = items.indexOf(document.activeElement as HTMLElement);
+      const isLeaving = event.shiftKey ? index <= 0 : index === -1 || index === items.length - 1;
+      if (!isLeaving) return;
+      event.preventDefault();
+      items[event.shiftKey ? items.length - 1 : 0].focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [openModal]);
 
   // Keeps scores, results and standings current while a page is open, without
   // the visitor refreshing. Runs quietly: no loading text, and a failed try is
@@ -2558,7 +2734,7 @@ export default function App() {
     const prompt = 'How many combined total goals will be scored in the knockout stage? (15 games)';
 
     if (!authToken) {
-      updateGuestDraft(selectedContestId, { tiebreaker: { week: 0, prompt, answer: trimmed, numericGuess } });
+      setGuestTiebreaker(selectedContestId, 0, { week: 0, prompt, answer: trimmed, numericGuess });
       setStatus('Tiebreaker saved - create an account to submit it.');
       return;
     }
@@ -2658,28 +2834,101 @@ export default function App() {
       return;
     }
 
-    try {
-      const { entry } = await ensureContestEntry(selectedContestId);
-      await api.submitPicks(authToken, selectedContestId, payload);
-      const saved = await api.getPicks(authToken, selectedContestId, entry.id);
-      setSavedPicks(saved.picks);
-      await refreshPickPercentages(selectedContestId);
-      setStatus('Pick saved automatically.');
+    const contestId = selectedContestId;
+    const unsaved = guestDraftsRef.current[contestId]?.picks ?? [];
+    updateGuestDraft(contestId, { picks: [...unsaved.filter((pick) => pick.gameId !== game.id), { gameId: game.id, pickedWinner }] });
+    setStatus('Saving your pick...');
+    await queuePickSave(contestId, async (isLatest) => {
+      const sending = guestDraftsRef.current[contestId]?.picks ?? [];
+      if (sending.length === 0) return;
+      try {
+        const { entry } = await ensureContestEntry(contestId);
+        const refused = await submitOpenPicks(authToken, contestId, sending);
+        dropSavedPicks(contestId, sending);
+        const saved = await api.getPicks(authToken, contestId, entry.id);
+        if (refused.length > 0) {
+          setError("That game already started, so that pick wasn't saved.");
+          if (selectedContestIdRef.current === contestId) {
+            setPickDraft((prev) => {
+              const next: PickDraft = { ...prev };
+              for (const id of refused) {
+                next[id] = {
+                  ...(next[id] ?? { confidencePoints: '' }),
+                  pickedWinner: saved.picks.find((pick) => pick.gameId === id)?.pickedWinner ?? ''
+                };
+              }
+              return next;
+            });
+          }
+        }
+        if (!isLatest()) return;
+        if (selectedContestIdRef.current === contestId) {
+          setSavedPicks(saved.picks);
+          await refreshPickPercentages(contestId);
+        }
+        setStatus(refused.length < sending.length ? 'Pick saved automatically.' : '');
 
-      // Straight pick'em has no single "Submit" button - every pick
-      // auto-saves - so the closest equivalent to "just submitted their
-      // picks" is finishing the last pick needed for the current week.
-      // Compare before/after isComplete rather than firing on every pick.
-      const wasComplete = entryByContestId.get(selectedContestId)?.isComplete === true;
-      const entryData = await api.entriesMe(authToken);
-      setEntries(entryData.entries);
-      const nowComplete = entryData.entries.find((e) => e.contestId === selectedContestId)?.isComplete === true;
-      if (!wasComplete && nowComplete) {
-        setPicksSubmittedContestId(selectedContestId);
+        // Straight pick'em has no single "Submit" button - every pick
+        // auto-saves - so the closest equivalent to "just submitted their
+        // picks" is finishing the last pick needed for the current week.
+        // Compare before/after isComplete rather than firing on every pick.
+        const wasComplete = entryByContestId.get(contestId)?.isComplete === true;
+        const entryData = await api.entriesMe(authToken);
+        setEntries(entryData.entries);
+        const nowComplete = entryData.entries.find((e) => e.contestId === contestId)?.isComplete === true;
+        if (!wasComplete && nowComplete) {
+          setPicksSubmittedContestId(contestId);
+        }
+      } catch (err) {
+        if (!isRetryableSaveError(err) && !(err instanceof ApiRequestError && err.status === 401)) {
+          // Turned down for good, so show what the server has instead.
+          dropSavedPicks(contestId, sending);
+          setPickDraft((prev) => {
+            const next: PickDraft = { ...prev };
+            for (const pick of sending) if (next[pick.gameId]) next[pick.gameId] = { ...next[pick.gameId], pickedWinner: '' };
+            return next;
+          });
+          setSavedReloadKey((key) => key + 1);
+        }
+        if (isLatest()) handleAppError(err);
       }
-    } catch (err) {
-      handleAppError(err);
+    });
+  }
+
+  // Saves a whole bracket after one pick in it changed. The pick shows at once,
+  // so a second quick tap builds on it instead of undoing it.
+  async function saveBracketPicks(payload: NonNullable<GuestDraft['bracket']>, guestMessage: string, savedMessage: string) {
+    const contestId = selectedContestId;
+    updateGuestDraft(contestId, { bracket: payload });
+    setSavedBracket(payload.map((p) => ({ ...p, pointsAwarded: 0, isCorrect: null })));
+    if (!authToken) {
+      setStatus(guestMessage);
+      return;
     }
+
+    setStatus('Saving your pick...');
+    await queuePickSave(contestId, async (isLatest) => {
+      const sending = guestDraftsRef.current[contestId]?.bracket;
+      if (!sending) return;
+      try {
+        const { entry } = await ensureContestEntry(contestId);
+        await api.submitBracket(authToken, contestId, sending);
+        if (guestDraftsRef.current[contestId]?.bracket === sending) updateGuestDraft(contestId, { bracket: undefined });
+        const saved = await api.getBracket(authToken, contestId, entry.id);
+        if (!isLatest()) return;
+        if (selectedContestIdRef.current === contestId) {
+          setSavedBracket(saved.picks);
+          await refreshPickPercentages(contestId);
+        }
+        setStatus(savedMessage);
+      } catch (err) {
+        if (!isRetryableSaveError(err) && !(err instanceof ApiRequestError && err.status === 401)) {
+          updateGuestDraft(contestId, { bracket: undefined });
+          setSavedReloadKey((key) => key + 1);
+        }
+        if (isLatest()) handleAppError(err);
+      }
+    });
   }
 
   async function loadStreakState(contestId: string) {
@@ -2870,24 +3119,11 @@ export default function App() {
       }));
     const clearedCount = next.size - payload.length;
 
-    if (!authToken) {
-      updateGuestDraft(selectedContestId, { bracket: payload });
-      setSavedBracket(payload.map((p) => ({ ...p, pointsAwarded: 0, isCorrect: null })));
-      setStatus(bracketAutoClearStatus('Bracket selection saved - create an account to submit it.', clearedCount));
-      return;
-    }
-
-    try {
-      const { entry } = await ensureContestEntry(selectedContestId);
-      await api.submitBracket(authToken, selectedContestId, payload);
-      const saved = await api.getBracket(authToken, selectedContestId, entry.id);
-      setSavedBracket(saved.picks);
-
-      await refreshPickPercentages(selectedContestId);
-      setStatus(bracketAutoClearStatus('Bracket selection saved automatically.', clearedCount));
-    } catch (err) {
-      handleAppError(err);
-    }
+    await saveBracketPicks(
+      payload,
+      bracketAutoClearStatus('Bracket selection saved - create an account to submit it.', clearedCount),
+      bracketAutoClearStatus('Bracket selection saved automatically.', clearedCount)
+    );
   }
 
 
@@ -2905,24 +3141,11 @@ export default function App() {
 
     if (payload.length === 0) return;
 
-    if (!authToken) {
-      updateGuestDraft(selectedContestId, { bracket: payload });
-      setSavedBracket(payload.map((p) => ({ ...p, pointsAwarded: 0, isCorrect: null })));
-      setStatus('Conference champion pick saved - create an account to submit it.');
-      return;
-    }
-
-    try {
-      const { entry } = await ensureContestEntry(selectedContestId);
-      await api.submitBracket(authToken, selectedContestId, payload);
-      const saved = await api.getBracket(authToken, selectedContestId, entry.id);
-      setSavedBracket(saved.picks);
-
-      await refreshPickPercentages(selectedContestId);
-      setStatus('Conference champion pick saved.');
-    } catch (err) {
-      handleAppError(err);
-    }
+    await saveBracketPicks(
+      payload,
+      'Conference champion pick saved - create an account to submit it.',
+      'Conference champion pick saved.'
+    );
   }
   function marchMadnessRoundForSlot(gameSlot: string): number {
     if (gameSlot.startsWith('R64-')) return 1;
@@ -2952,24 +3175,11 @@ export default function App() {
       }));
     const clearedCount = next.size - validPicks.size;
 
-    if (!authToken) {
-      updateGuestDraft(selectedContestId, { bracket: payload });
-      setSavedBracket(payload.map((p) => ({ ...p, pointsAwarded: 0, isCorrect: null })));
-      setStatus(bracketAutoClearStatus('March Madness pick saved - create an account to submit it.', clearedCount));
-      return;
-    }
-
-    try {
-      const { entry } = await ensureContestEntry(selectedContestId);
-      await api.submitBracket(authToken, selectedContestId, payload);
-      const saved = await api.getBracket(authToken, selectedContestId, entry.id);
-      setSavedBracket(saved.picks);
-
-      await refreshPickPercentages(selectedContestId);
-      setStatus(bracketAutoClearStatus('March Madness pick saved automatically.', clearedCount));
-    } catch (err) {
-      handleAppError(err);
-    }
+    await saveBracketPicks(
+      payload,
+      bracketAutoClearStatus('March Madness pick saved - create an account to submit it.', clearedCount),
+      bracketAutoClearStatus('March Madness pick saved automatically.', clearedCount)
+    );
   }
 
   async function onSubmitPicks(e: FormEvent) {
@@ -3004,6 +3214,7 @@ export default function App() {
     try {
       const { entry } = await ensureContestEntry(selectedContestId);
       await api.submitPicks(authToken, selectedContestId, payload);
+      updateGuestDraft(selectedContestId, { picks: undefined });
       const saved = await api.getPicks(authToken, selectedContestId, entry.id);
       setSavedPicks(saved.picks);
       await refreshPickPercentages(selectedContestId);
@@ -3039,6 +3250,7 @@ export default function App() {
     try {
       const { entry } = await ensureContestEntry(selectedContestId);
       await api.submitBracket(authToken, selectedContestId, payload);
+      updateGuestDraft(selectedContestId, { bracket: undefined });
       const saved = await api.getBracket(authToken, selectedContestId, entry.id);
       setSavedBracket(saved.picks);
       await refreshPickPercentages(selectedContestId);
@@ -3792,9 +4004,37 @@ export default function App() {
         ) : null}
       </header>
 
+      {hasUnsavedPicks ? (
+        <section className="card unsavedPicksBanner" role="alert">
+          <p><strong>Some of your picks aren't saved yet.</strong> They're kept on this device until they are.</p>
+          <div className="row gap">
+            <button
+              type="button"
+              onClick={() => {
+                setError('');
+                void replayGuestDrafts(authToken).then((result) => (result.ok ? setStatus(result.message) : setError(result.message)));
+              }}
+            >
+              Try Again
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                if (!window.confirm("Discard the picks that aren't saved? Picks you saved earlier stay.")) return;
+                localStorage.removeItem(GUEST_DRAFTS_KEY);
+                window.location.reload();
+              }}
+            >
+              Discard
+            </button>
+          </div>
+        </section>
+      ) : null}
+
       {showAuthModal ? (
-        <div className="modalOverlay" role="dialog" aria-modal="true">
-          <section className="card lift modalCard">
+        <div className="modalOverlay" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+          <section className="card lift modalCard" tabIndex={-1}>
             <button
               type="button"
               className="iconBtn modalClose"
@@ -3805,21 +4045,21 @@ export default function App() {
             </button>
 
             {authMode === 'reset' ? (
-              <h2>Reset Your Password</h2>
+              <h2 id="auth-modal-title">Reset Your Password</h2>
             ) : authMode === 'forgot' ? (
-              <h2>Reset Password</h2>
+              <h2 id="auth-modal-title">Reset Password</h2>
             ) : authModalContext === 'guest-submit' ? (
               <>
-                <h2>Your picks are ready!</h2>
+                <h2 id="auth-modal-title">Your picks are ready!</h2>
                 <p className="muted">Create your free account to submit your predictions and compete on the leaderboard.</p>
               </>
             ) : authModalContext === 'group-invite' ? (
               <>
-                <h2>You're invited to a group!</h2>
+                <h2 id="auth-modal-title">You're invited to a group!</h2>
                 <p className="muted">Create your free account to join and start competing with your friends.</p>
               </>
             ) : (
-              <h2>{authMode === 'login' ? 'Sign In' : 'Create Account'}</h2>
+              <h2 id="auth-modal-title">{authMode === 'login' ? 'Sign In' : 'Create Account'}</h2>
             )}
 
             {authMode === 'login' || authMode === 'register' ? (
@@ -3930,8 +4170,8 @@ export default function App() {
           setPicksSubmittedContestId('');
         };
         return (
-          <div className="modalOverlay" role="dialog" aria-modal="true">
-            <section className="card lift modalCard">
+          <div className="modalOverlay" role="dialog" aria-modal="true" aria-labelledby="picks-submitted-title">
+            <section className="card lift modalCard" tabIndex={-1}>
               <button
                 type="button"
                 className="iconBtn modalClose"
@@ -3940,7 +4180,7 @@ export default function App() {
               >
                 &times;
               </button>
-              <h2>Picks submitted!</h2>
+              <h2 id="picks-submitted-title">Picks submitted!</h2>
               <p className="muted">Think your friends can beat you?</p>
               <div className="stack picksSubmittedActions">
                 <button
@@ -3979,7 +4219,7 @@ export default function App() {
 
       {deleteAccountForm ? (
         <div className="modalOverlay" role="dialog" aria-modal="true" aria-labelledby="delete-account-title">
-          <section className="card lift modalCard">
+          <section className="card lift modalCard" tabIndex={-1}>
             <h2 id="delete-account-title">Delete your account?</h2>
             <p>This permanently deletes your account, entries, picks and stats. <strong>This can't be undone.</strong></p>
             {deleteAccountForm.preview.groupsToTransfer.length > 0 ? (
@@ -4043,6 +4283,7 @@ export default function App() {
           <h3>The Top 1% Finishes Leaderboard</h3>
           <p>Once a contest wraps up, everyone's final score in it (total points, or best streak for Streak contests) is ranked against the rest of that contest's field. The top 1% of entrants earn a Top 1% Finish; the top 10% earn a Top 10% Finish. Both are tracked across every contest you've ever completed, not just one.</p>
           <p><strong>{MIN_ENTRIES_FOR_TOP_FINISH}-entry minimum:</strong> a contest only counts toward Top 1% and Top 10% Finishes if at least {MIN_ENTRIES_FOR_TOP_FINISH} people entered it and made at least one pick. Smaller contests still have their own leaderboard and winner.</p>
+          <p><strong>Ties and zero scores:</strong> everyone tied at the cutoff score earns the finish, so a big tie can mean more than 1% of the field gets one. A score of zero never earns one.</p>
           <p><strong>Which year a contest counts toward:</strong> the year it ends in, which is the year at the end of its name. An NFL contest that starts in November and ends in January counts toward the new year.</p>
           <p>The "Top 1% Finishes (All Contests)" leaderboard, under Leaderboards, ranks every player by how many Top 1% Finishes they've racked up - ties are broken by Top 10% Finishes, then by who got there in fewer contests entered. It covers every contest instead of a single one: choose All Time for your whole history on the site, or pick a year to see only the contests that count toward it. Tiers are based on All Time.</p>
 
@@ -4094,7 +4335,7 @@ export default function App() {
 
               <h3>Top 1% Finishes</h3>
               <ul>
-                <li>A finished contest counts toward Top 1% and Top 10% Finishes if at least {MIN_ENTRIES_FOR_TOP_FINISH} people entered it and made a pick.</li>
+                <li>A finished contest counts toward Top 1% and Top 10% Finishes if at least {MIN_ENTRIES_FOR_TOP_FINISH} people entered it and made a pick. Ties share the finish, and a score of zero never earns one.</li>
                 <li>A contest counts toward the year it ends in, which is the year at the end of its name.</li>
               </ul>
 
@@ -5598,8 +5839,8 @@ export default function App() {
                         const streakWindowEnd = contest.type === 'STREAK' ? contest.scoringConfig?.streakWindowEnd : null;
                         const timingIso = streakWindowEnd ? streakContestEndIso(streakWindowEnd) : contest.lockAt;
                         const timingVerb = streakWindowEnd || contest.lockMode === 'PER_GAME' ? 'Ends' : 'Locks';
-                        const lockCountdown = isNflPlayoffContest(contest) ? null : countdownWithin24h(timingIso, nowMs);
-                        const lockLabel = isNflPlayoffContest(contest) ? 'after the Super Bowl' : timingIso ? fmtDateEastern(timingIso) + ' ET' : null;
+                        const lockCountdown = isNflPlayoffContest(contest) || isContestTimeTbd(contest, timingIso) ? null : countdownWithin24h(timingIso, nowMs);
+                        const lockLabel = isNflPlayoffContest(contest) ? 'after the Super Bowl' : timingIso ? contestTimeLabel(contest, timingIso) : null;
                         const nextGameLockIso = contest.nextGameLockAt || (contest.lockMode !== 'PER_GAME' ? contest.startTime || contest.startsAt : null);
                         const action = contestPrimaryAction(contest);
                         const showCurrentStreak = contest.type === 'STREAK' && hasEntered;
@@ -5608,7 +5849,7 @@ export default function App() {
                           <li key={contest.id} className="contestCard">
                             <div className="contestCardMain">
                               <button type="button" className="contestNameLink" onClick={() => openContestPage(contest.id)}>{contest.name}</button>
-                              {nextGameLockIso ? (
+                              {nextGameLockIso && !isContestTimeTbd(contest, nextGameLockIso) ? (
                                 <span className="contestTimingLine contestCountdownLine">
                                   <span>Next game locks in <LiveCountdown targetIso={nextGameLockIso} /></span>
                                 </span>
@@ -5642,7 +5883,7 @@ export default function App() {
                       const contestEntry = entryByContestId.get(contest.id);
                       const hasEntered = !!contestEntry;
                       const endCountdown = countdownWithin24h(contest.endAt, nowMs);
-                      const endLabel = contest.endAt ? fmtDateEastern(contest.endAt) + ' ET' : null;
+                      const endLabel = contest.endAt ? contestTimeLabel(contest, contest.endAt) : null;
                       const action = contestPrimaryAction(contest);
 
                       return (
@@ -5841,8 +6082,8 @@ export default function App() {
                 const streakWindowEnd = selectedContest.type === 'STREAK' ? selectedContest.scoringConfig?.streakWindowEnd : null;
                 const timingIso = streakWindowEnd ? streakContestEndIso(streakWindowEnd) : selectedContest.lockAt;
                 const timingVerb = streakWindowEnd || selectedContest.lockMode === 'PER_GAME' ? 'Ends' : 'Locks';
-                const lockCountdown = isNflPlayoffContest(selectedContest) ? null : countdownWithin24h(timingIso, nowMs);
-                const lockLabel = isNflPlayoffContest(selectedContest) ? 'after the Super Bowl' : timingIso ? fmtDateEastern(timingIso) + ' ET' : null;
+                const lockCountdown = isNflPlayoffContest(selectedContest) || isContestTimeTbd(selectedContest, timingIso) ? null : countdownWithin24h(timingIso, nowMs);
+                const lockLabel = isNflPlayoffContest(selectedContest) ? 'after the Super Bowl' : timingIso ? contestTimeLabel(selectedContest, timingIso) : null;
                 const nextGameLockIso =
                   selectedContest.nextGameLockAt ||
                   (selectedContest.lockMode !== 'PER_GAME' ? selectedContest.startTime || selectedContest.startsAt : null);
@@ -5855,7 +6096,7 @@ export default function App() {
                         <h2>{selectedContest.name}</h2>
                         {displayedEntryName ? <p className="entryOwnerLine">{displayedEntryName}'s Entry</p> : null}
                         <p className="muted">{contestTypeLabel(selectedContest)}{lockLabel ? ` · ${timingVerb} ${lockLabel}${lockCountdown ? ` (${lockCountdown})` : ''}` : ''}</p>
-                        {nextGameLockIso ? (
+                        {nextGameLockIso && !isContestTimeTbd(selectedContest, nextGameLockIso) ? (
                           <p className="firstGameLockLine">Next game locks in <LiveCountdown targetIso={nextGameLockIso} /></p>
                         ) : null}
                       </div>
@@ -6534,7 +6775,7 @@ export default function App() {
                           const homeWon = isGraded && game.winner === game.homeTeam;
                           const awayLogo = nflLogoUrl(game.awayTeam);
                           const homeLogo = nflLogoUrl(game.homeTeam);
-                          const bannerLabel = isGraded ? 'FINAL' : isLive ? 'LIVE' : `${fmtDateEastern(game.startTime)} ET`;
+                          const bannerLabel = isGraded ? 'FINAL' : isLive ? 'LIVE' : gameTimeLabel(game);
                           const bannerClass = isGraded ? 'final' : isLive ? 'live' : 'upcoming';
 
                           return (
@@ -7006,7 +7247,7 @@ export default function App() {
                             <tr key={game.id}>
                               <td>{game.providerGameId}</td>
                               <td>{game.awayTeam} vs {game.homeTeam}</td>
-                              <td>{fmtDateEastern(game.startTime)} ET</td>
+                              <td>{gameTimeLabel(game)}</td>
                               <td>{game.status}</td>
                             </tr>
                           ))}

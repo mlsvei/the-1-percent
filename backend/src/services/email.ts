@@ -2,7 +2,9 @@ import { config } from '../config.js';
 
 export async function sendEmail(to: string, subject: string, html: string): Promise<void> {
   if (!config.email.resendApiKey) {
-    console.warn(`[email] RESEND_API_KEY not set; skipping email "${subject}" to ${to}\n${html}`);
+    // The body can hold a password reset link, so it's only printed locally.
+    const body = process.env.NODE_ENV === 'production' ? '' : ` to ${to}\n${html}`;
+    console.warn(`[email] RESEND_API_KEY not set; skipping email "${subject}"${body}`);
     return;
   }
 

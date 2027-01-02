@@ -335,6 +335,23 @@ h3 {
   overflow-y: auto;
 }
 
+.modalCard:focus {
+  outline: none;
+}
+
+.unsavedPicksBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-color: var(--gold, #d4af37);
+}
+
+.unsavedPicksBanner p {
+  margin: 0;
+}
+
 .modalClose {
   position: absolute;
   top: 12px;
